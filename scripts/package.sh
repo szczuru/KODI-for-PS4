@@ -93,5 +93,5 @@ fi
 
 echo "PKG built: $PKG_FILE"
 echo "Upload command:"
-echo "  curl --ftp-create-dirs -T \"$PKG_FILE\" ftp://192.0.2.11:2121/data/kodi-ps4/$(basename "$PKG_FILE")"
+echo "  curl --ftp-create-dirs -T \"$PKG_FILE\" ftp://192.0.2.11:2121/data/kodi/$(basename "$PKG_FILE")"
 sha256sum "$PKG_FILE"

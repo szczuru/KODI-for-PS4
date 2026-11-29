@@ -15,7 +15,7 @@ bool PS4Input::Initialize() {
 #if defined(__ORBIS__) || defined(PS4)
   int rc = scePadInit();
   if (rc != 0) {
-    FILE *log = fopen("/data/kodi-ps4/input.log", "a");
+    FILE *log = fopen("/data/kodi/input.log", "a");
     if (log) {
       fprintf(log, "scePadInit failed: 0x%x\n", rc);
       fclose(log);
@@ -37,7 +37,7 @@ bool PS4Input::Initialize() {
   );
 
   if (pad_handle_ < 0) {
-    FILE *log = fopen("/data/kodi-ps4/input.log", "a");
+    FILE *log = fopen("/data/kodi/input.log", "a");
     if (log) {
       fprintf(log, "scePadOpen failed: 0x%x\n", pad_handle_);
       fclose(log);
@@ -47,7 +47,7 @@ bool PS4Input::Initialize() {
 
   initialized_ = true;
 
-  FILE *log = fopen("/data/kodi-ps4/input.log", "a");
+  FILE *log = fopen("/data/kodi/input.log", "a");
   if (log) {
     fprintf(log, "input_init_ok handle=%d\n", pad_handle_);
     fclose(log);

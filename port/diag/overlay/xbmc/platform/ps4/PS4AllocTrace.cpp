@@ -96,9 +96,9 @@ std::atomic<std::size_t> g_heapReserveCount{0};
 std::atomic<std::size_t> g_heapReserveSize{0};
 void* g_heapReserveChunks[MAX_HEAP_RESERVE_CHUNKS];
 
-constexpr const char* MAP_LOG = "/data/kodi-ps4/mem-map.log";
-constexpr const char* MAP_OLD_LOG = "/data/kodi-ps4/mem-map.old.log";
-constexpr const char* RESERVE_LOG = "/data/kodi-ps4/memory-reserve.log";
+constexpr const char* MAP_LOG = "/data/kodi/mem-map.log";
+constexpr const char* MAP_OLD_LOG = "/data/kodi/mem-map.old.log";
+constexpr const char* RESERVE_LOG = "/data/kodi/memory-reserve.log";
 
 std::size_t MemoryReserveBytes()
 {
@@ -109,7 +109,7 @@ std::size_t MemoryReserveBytes()
     if (value >= 16 && value <= 128)
       megabytes = value;
   }
-  else if (FILE* file = std::fopen("/data/kodi-ps4/memory-reserve-mb", "r"))
+  else if (FILE* file = std::fopen("/data/kodi/memory-reserve-mb", "r"))
   {
     int value = 0;
     if (std::fscanf(file, "%d", &value) == 1 && value >= 16 && value <= 128)
@@ -164,7 +164,7 @@ bool MapEnabled()
   {
     if (std::getenv("PS4_MEM_MAP") != nullptr)
       return true;
-    return access("/data/kodi-ps4/mem-map", F_OK) == 0;
+    return access("/data/kodi/mem-map", F_OK) == 0;
   }();
   return enabled;
 }

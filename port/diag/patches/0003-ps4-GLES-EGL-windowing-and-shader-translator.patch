@@ -1104,7 +1104,7 @@ index 0000000000..556e34adda
 +    return g_variant;
 +
 +  g_variant = 0;
-+  FILE* f = fopen("/data/kodi-ps4/shader-variant.txt", "r");
++  FILE* f = fopen("/data/kodi/shader-variant.txt", "r");
 +  if (f)
 +  {
 +    int v = 0;
@@ -1256,7 +1256,7 @@ index 0000000000..c53efcf062
 +                          unsigned int shaderType, unsigned int* outHash);
 +
 +/* A/B experiment hook: 0 = bin/, 1..9 = bin/v<N>/.  The override wins over
-+ * /data/kodi-ps4/shader-variant.txt for the rest of the process. */
++ * /data/kodi/shader-variant.txt for the rest of the process. */
 +void PS4_SetShaderVariant(int variant);
 +
 +#ifdef __cplusplus

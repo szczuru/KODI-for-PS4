@@ -19,7 +19,7 @@ bool PS4AudioSink::Initialize(uint32_t sample_rate, uint32_t channels) {
   // Initialize audio output system
   int rc = sceAudioOutInit();
   if (rc != 0) {
-    FILE *log = fopen("/data/kodi-ps4/audio.log", "a");
+    FILE *log = fopen("/data/kodi/audio.log", "a");
     if (log) {
       fprintf(log, "sceAudioOutInit failed: 0x%x\n", rc);
       fclose(log);
@@ -44,7 +44,7 @@ bool PS4AudioSink::Initialize(uint32_t sample_rate, uint32_t channels) {
   );
 
   if (port_handle_ < 0) {
-    FILE *log = fopen("/data/kodi-ps4/audio.log", "a");
+    FILE *log = fopen("/data/kodi/audio.log", "a");
     if (log) {
       fprintf(log, "sceAudioOutOpen failed: 0x%x\n", port_handle_);
       fclose(log);
@@ -54,7 +54,7 @@ bool PS4AudioSink::Initialize(uint32_t sample_rate, uint32_t channels) {
 
   initialized_ = true;
 
-  FILE *log = fopen("/data/kodi-ps4/audio.log", "a");
+  FILE *log = fopen("/data/kodi/audio.log", "a");
   if (log) {
     fprintf(log, "audio_init_ok port=%d rate=%u ch=%u\n", port_handle_, sample_rate_, channels_);
     fclose(log);
@@ -72,7 +72,7 @@ void PS4AudioSink::Submit(const void* pcm, std::size_t bytes) {
 #if defined(__ORBIS__) || defined(PS4)
   int rc = sceAudioOutOutput(port_handle_, pcm);
   if (rc != 0) {
-    FILE *log = fopen("/data/kodi-ps4/audio.log", "a");
+    FILE *log = fopen("/data/kodi/audio.log", "a");
     if (log) {
       fprintf(log, "sceAudioOutOutput failed: 0x%x\n", rc);
       fclose(log);

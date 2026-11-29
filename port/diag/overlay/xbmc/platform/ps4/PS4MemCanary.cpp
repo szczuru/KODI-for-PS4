@@ -43,7 +43,7 @@ bool MemCanaryEnabled()
 {
   if (getenv("PS4_MEM_CANARY") != nullptr)
     return true;
-  return access("/data/kodi-ps4/mem-canary", F_OK) == 0;
+  return access("/data/kodi/mem-canary", F_OK) == 0;
 }
 
 long long LimitValue(int resource)
@@ -69,7 +69,7 @@ uint64_t RssMaxBytes()
 
 void StartFreshLog()
 {
-  (void)rename("/data/kodi-ps4/mem.log", "/data/kodi-ps4/mem.old.log");
+  (void)rename("/data/kodi/mem.log", "/data/kodi/mem.old.log");
 }
 
 void* MemCanaryThread(void*)
@@ -96,7 +96,7 @@ void PS4MemCanaryStart()
   /* One file per session: the previous log is kept as mem.old.log so a
    * crash can be compared with the boot that produced it. */
   StartFreshLog();
-  g_memFd = open("/data/kodi-ps4/mem.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  g_memFd = open("/data/kodi/mem.log", O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (g_memFd < 0)
   {
     g_memEnabled = false;

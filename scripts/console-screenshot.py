@@ -28,8 +28,8 @@ DEFAULT_DEST = os.path.join("build", "screenshots")
 ROOTS = [
     "/user/av_contents/photo/NPXS20001/FGNM00012",
     "/user/av_contents/photo/NPXS20001/FGNM00011",
-    "/data/kodi-ps4",
-    "/data/kodi-ps4/.kodi/temp",
+    "/data/kodi",
+    "/data/kodi/.kodi/temp",
 ]
 
 IMAGE_RE = re.compile(r"\.(jpe?g|png)$", re.IGNORECASE)

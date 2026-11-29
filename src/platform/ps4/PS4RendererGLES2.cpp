@@ -31,7 +31,7 @@ bool PS4RendererGLES2::Initialize(uint32_t width, uint32_t height) {
     snprintf(precompiledname, sizeof(precompiledname), "/%s/common/lib/libScePrecompiledShaders.sprx", sandbox);
   }
 
-  FILE *lfm = fopen("/data/kodi-ps4/init.log","a");
+  FILE *lfm = fopen("/data/kodi/init.log","a");
   if (lfm) { fprintf(lfm, "sandbox=%s\n", sandbox ? sandbox : "(null)\n"); fprintf(lfm, "piglet_sprx=%s\n", pigletname); fflush(lfm); fclose(lfm); }
 
   int mstart = 0;
@@ -40,17 +40,17 @@ bool PS4RendererGLES2::Initialize(uint32_t width, uint32_t height) {
   if (sandbox) {
     piglet_mod = sceKernelLoadStartModule(pigletname, 0, nullptr, 0, nullptr, &mstart);
     if ((int)piglet_mod < 0) {
-      FILE *lf = fopen("/data/kodi-ps4/init.log","a");
+      FILE *lf = fopen("/data/kodi/init.log","a");
       if (lf){fprintf(lf, "piglet_module_load_failed=0x%x\n", piglet_mod);fflush(lf);fclose(lf);}
       return false;
     }
     precomp_mod = sceKernelLoadStartModule(precompiledname, 0, nullptr, 0, nullptr, &mstart);
     if ((int)precomp_mod < 0) {
-      FILE *lf = fopen("/data/kodi-ps4/init.log","a");
+      FILE *lf = fopen("/data/kodi/init.log","a");
       if (lf){fprintf(lf, "precomp_module_load_failed=0x%x\n", precomp_mod);fflush(lf);fclose(lf);}
       return false;
     }
-    FILE *lf2 = fopen("/data/kodi-ps4/init.log","a");
+    FILE *lf2 = fopen("/data/kodi/init.log","a");
     if (lf2){fprintf(lf2, "modules_ok piglet=0x%x precomp=0x%x\n", piglet_mod, precomp_mod);fflush(lf2);fclose(lf2);}
   }
 
@@ -79,7 +79,7 @@ bool PS4RendererGLES2::Initialize(uint32_t width, uint32_t height) {
   config.unk_0x5C = 2;
 
   if (!scePigletSetConfigurationVSH(&config)) {
-    FILE *lf = fopen("/data/kodi-ps4/init.log","a");
+    FILE *lf = fopen("/data/kodi/init.log","a");
     if (lf){fputs("piglet_config_fail\n",lf);fflush(lf);fclose(lf);}
     return false;
   }
@@ -102,18 +102,18 @@ bool PS4RendererGLES2::Initialize(uint32_t width, uint32_t height) {
     if (tryd != EGL_NO_DISPLAY) { found = tryd; found_id = disp_id; break; }
     char tmp[96];
     snprintf(tmp,sizeof(tmp)," EGL_GETDISPLAY_%d=0x%p ERR=0x%x\n",(int)disp_id,(void*)tryd,(unsigned)prev_err);
-    FILE*lf=fopen("/data/kodi-ps4/init.log","a");
+    FILE*lf=fopen("/data/kodi/init.log","a");
     if (lf){fputs(tmp,lf);fflush(lf);fclose(lf);}
   }
   EGLDisplay d = found;
-  if (d == EGL_NO_DISPLAY) { FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("egl_nodisplay_all\n",lf);fflush(lf);fclose(lf);} return false; }
+  if (d == EGL_NO_DISPLAY) { FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("egl_nodisplay_all\n",lf);fflush(lf);fclose(lf);} return false; }
   {
-    FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+    FILE *lf=fopen("/data/kodi/init.log","a");
     if (lf){char tmp[64]; snprintf(tmp,sizeof(tmp),"egl_display_ok id=%d ptr=0x%p\n",found_id,(void*)d); fputs(tmp,lf);fflush(lf);fclose(lf);}
   }
 
   EGLint major = 0, minor = 0;
-  if (!eglInitialize(d, &major, &minor)) { FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("egl_init_fail\n",lf);fflush(lf);fclose(lf);} return false; }
+  if (!eglInitialize(d, &major, &minor)) { FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("egl_init_fail\n",lf);fflush(lf);fclose(lf);} return false; }
   if (!eglBindAPI(EGL_OPENGL_ES_API)) return false;
   eglSwapInterval(d, 0);
 
@@ -122,22 +122,22 @@ bool PS4RendererGLES2::Initialize(uint32_t width, uint32_t height) {
   if (!eglChooseConfig(d, attribs, &econfig, 1, &numConfigs) || numConfigs < 1) return false;
 
   EGLSurface surf = eglCreateWindowSurface(d, econfig, &window, surfaceAttribs);
-  if (surf == EGL_NO_SURFACE) { FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("egl_surface_fail\n",lf);fflush(lf);fclose(lf);} return false; }
+  if (surf == EGL_NO_SURFACE) { FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("egl_surface_fail\n",lf);fflush(lf);fclose(lf);} return false; }
 
   EGLContext ctx = eglCreateContext(d, econfig, EGL_NO_CONTEXT, ctxAttribs);
-  if (ctx == EGL_NO_CONTEXT) { FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("egl_context_fail\n",lf);fflush(lf);fclose(lf);} return false; }
+  if (ctx == EGL_NO_CONTEXT) { FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("egl_context_fail\n",lf);fflush(lf);fclose(lf);} return false; }
 
-  if (!eglMakeCurrent(d, surf, surf, ctx)) { FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("egl_makecurrent_fail\n",lf);fflush(lf);fclose(lf);} return false; }
+  if (!eglMakeCurrent(d, surf, surf, ctx)) { FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("egl_makecurrent_fail\n",lf);fflush(lf);fclose(lf);} return false; }
 
   display_ = (void*)d;
   surface_ = (void*)surf;
   context_ = (void*)ctx;
 
-  FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("renderer_init_ok\n",lf);fflush(lf);fclose(lf);}
+  FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("renderer_init_ok\n",lf);fflush(lf);fclose(lf);}
   initialized_ = true;
   return true;
 #else
-  FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("renderer_init_ok\n",lf);fflush(lf);fclose(lf);}
+  FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("renderer_init_ok\n",lf);fflush(lf);fclose(lf);}
   initialized_ = true;
   return true;
 #endif

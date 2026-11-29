@@ -17,10 +17,10 @@ _original_socket = socket.socket
 
 # 256 KiB is the stability default (flex stays ~83 MB and the GUI does not
 # hit the flexible ceiling).  Larger windows are an opt-in tradeoff through
-# /data/kodi-ps4/net-buffer-kb (64..2048 KiB), shared with Kodi's curl path.
+# /data/kodi/net-buffer-kb (64..2048 KiB), shared with Kodi's curl path.
 _BUFFER_KB = 256
 try:
-    with open("/data/kodi-ps4/net-buffer-kb", encoding="ascii") as _f:
+    with open("/data/kodi/net-buffer-kb", encoding="ascii") as _f:
         _BUFFER_KB = int(_f.read().strip())
 except (OSError, ValueError):
     pass

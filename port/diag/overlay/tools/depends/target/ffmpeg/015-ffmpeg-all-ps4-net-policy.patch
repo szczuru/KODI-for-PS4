@@ -44,8 +44,8 @@ diff --git a/libavformat/tcp.c b/libavformat/tcp.c
 +static void ps4_apply_net_policy(void *ctx, int fd)
 +{
 +    static int logged;
-+    int policy = ps4_read_net_int("/data/kodi-ps4/net-policy", -1);
-+    int priority = ps4_read_net_int("/data/kodi-ps4/net-priority", -1);
++    int policy = ps4_read_net_int("/data/kodi/net-policy", -1);
++    int priority = ps4_read_net_int("/data/kodi/net-priority", -1);
 +    int rc;
 +
 +    if (priority >= 0) {

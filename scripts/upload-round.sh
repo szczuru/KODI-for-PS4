@@ -13,7 +13,7 @@ CONSOLE="${CONSOLE:-192.0.2.11}"
 CONSOLE_PORT="${CONSOLE_PORT:-2121}"
 FTP="ftp://${CONSOLE}:${CONSOLE_PORT}"
 REMOTE_DIR="${REMOTE_DIR:-/user/data/pkg}"
-LOG_DIR="${LOG_DIR:-/data/kodi-ps4}"
+LOG_DIR="${LOG_DIR:-/data/kodi}"
 
 log()  { printf '\033[1;36m[consola]\033[0m %s\n' "$*"; }
 ok()   { printf '\033[1;32m[ ok ]\033[0m %s\n' "$*"; }

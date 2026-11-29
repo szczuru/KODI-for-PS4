@@ -25,7 +25,7 @@ spec = importlib.util.spec_from_file_location(
 console_logs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(console_logs)
 
-BASE = "/data/kodi-ps4/.kodi/userdata/Database"
+BASE = "/data/kodi/.kodi/userdata/Database"
 BACKUP_ROOT = ROOT / "build"
 
 

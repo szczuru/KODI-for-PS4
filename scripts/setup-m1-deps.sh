@@ -638,7 +638,7 @@ EOF
   cat >"$work/ps4_trace_vfs.c" <<'EOF'
 /* Trace VFS: wraps the dotfile VFS and logs every VFS call (open/delete/
  * access/fullpath) plus the per-file I/O (read/write/sync/truncate/size/
- * fetch) into /data/kodi-ps4/sqlite-vfs.log, so a failure can be pinned to
+ * fetch) into /data/kodi/sqlite-vfs.log, so a failure can be pinned to
  * the exact call — including what a fresh descriptor sees of a database
  * another connection just wrote (file size + first bytes of page 1).
  */
@@ -663,7 +663,7 @@ static int ps4_trace_verbose(void)
         if (getenv("PS4_SQLITE_TRACE") != NULL)
             enabled = 1;
         else
-            enabled = access("/data/kodi-ps4/sqlite-trace", F_OK) == 0;
+            enabled = access("/data/kodi/sqlite-trace", F_OK) == 0;
     }
     return enabled;
 }
@@ -674,7 +674,7 @@ static void ps4_trace_raw(const char* line, int n)
     int fd;
     if (!ps4_trace_verbose())
         return;
-    fd = open("/data/kodi-ps4/sqlite-vfs.log",
+    fd = open("/data/kodi/sqlite-vfs.log",
               O_WRONLY | O_CREAT | O_APPEND, 0666);
     if (fd >= 0) {
         (void)write(fd, line, (size_t)n);
@@ -1109,8 +1109,8 @@ void ps4_register_trace_vfs(void)
     if (g_ps4_trace_vfs.child)
         return;
     if (ps4_trace_verbose()) {
-        (void)rename("/data/kodi-ps4/sqlite-vfs.log",
-                     "/data/kodi-ps4/sqlite-vfs.old.log");
+        (void)rename("/data/kodi/sqlite-vfs.log",
+                     "/data/kodi/sqlite-vfs.old.log");
     }
     sqlite3_vfs* child = sqlite3_vfs_find("unix-dotfile");
     if (!child)

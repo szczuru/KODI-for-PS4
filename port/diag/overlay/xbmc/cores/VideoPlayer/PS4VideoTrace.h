@@ -14,14 +14,14 @@
 
 namespace
 {
-/*! \brief True when /data/kodi-ps4/video-trace exists.
+/*! \brief True when /data/kodi/video-trace exists.
  *
  * Shared by the PS4 video decoder, the render manager and the video player
  * so the trace switch is read once and stays consistent.
  */
 inline bool PS4VideoTrace()
 {
-  static const bool enabled = access("/data/kodi-ps4/video-trace", F_OK) == 0;
+  static const bool enabled = access("/data/kodi/video-trace", F_OK) == 0;
   return enabled;
 }
 } // namespace

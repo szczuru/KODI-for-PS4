@@ -41,17 +41,17 @@ fetch() {
 fetch_remote() {
   mkdir -p "$DEST"
   log "consola ${CONSOLE}:${CONSOLE_PORT} -> ${DEST}"
-  fetch "/data/kodi-ps4/.kodi/userdata/hardware-profile.json" \
-        "$DEST/data/kodi-ps4/.kodi/userdata/hardware-profile.json"
-  fetch "/data/kodi-ps4/core-canary.log" "$DEST/data/kodi-ps4/core-canary.log"
-  fetch "/data/kodi-ps4/python-getpath.log" \
-        "$DEST/data/kodi-ps4/python-getpath.log"
-  fetch "/data/kodi-ps4/.kodi/temp/kodi.log" \
-        "$DEST/data/kodi-ps4/.kodi/temp/kodi.log"
-  fetch "/data/kodi-ps4/.kodi/temp/kodi.old.log" \
-        "$DEST/data/kodi-ps4/.kodi/temp/kodi.old.log"
-  fetch "/data/kodi-ps4/sqlite-vfs.log" "$DEST/data/kodi-ps4/sqlite-vfs.log"
-  fetch "/data/kodi-ps4/glshim-shim.log" "$DEST/data/kodi-ps4/glshim-shim.log"
+  fetch "/data/kodi/.kodi/userdata/hardware-profile.json" \
+        "$DEST/data/kodi/.kodi/userdata/hardware-profile.json"
+  fetch "/data/kodi/core-canary.log" "$DEST/data/kodi/core-canary.log"
+  fetch "/data/kodi/python-getpath.log" \
+        "$DEST/data/kodi/python-getpath.log"
+  fetch "/data/kodi/.kodi/temp/kodi.log" \
+        "$DEST/data/kodi/.kodi/temp/kodi.log"
+  fetch "/data/kodi/.kodi/temp/kodi.old.log" \
+        "$DEST/data/kodi/.kodi/temp/kodi.old.log"
+  fetch "/data/kodi/sqlite-vfs.log" "$DEST/data/kodi/sqlite-vfs.log"
+  fetch "/data/kodi/glshim-shim.log" "$DEST/data/kodi/glshim-shim.log"
   fetch "/data/Loader_Logs.txt" "$DEST/data/Loader_Logs.txt"
 
   timeout 20 curl -s --max-time 15 "${FTP}/user/data/pkg/" \

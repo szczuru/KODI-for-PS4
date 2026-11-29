@@ -4,10 +4,10 @@
 El core de Kodi no arranca en la consola (CE-34878-0) y el motivo hay que
 deducirlo de los logs que deja el sistema:
 
-  /data/kodi-ps4/core-canary.log  traza de arranque del core
-  /data/kodi-ps4/init.log        arranque de la app M0
-  /data/kodi-ps4/render.log      bucle de render de la app M0
-  /data/kodi-ps4/.kodi/temp/kodi.log   log de Kodi
+  /data/kodi/core-canary.log  traza de arranque del core
+  /data/kodi/init.log        arranque de la app M0
+  /data/kodi/render.log      bucle de render de la app M0
+  /data/kodi/.kodi/temp/kodi.log   log de Kodi
   /data/Loader_Logs.txt          log del loader de PS4 (verificacion de firma)
   /data/sce_coredumps/           coredumps de las apps
 
@@ -43,7 +43,7 @@ DEFAULT_MAX_SIZE = 64 * 1024 * 1024
 
 # Rutas que interesan, en orden de importancia.
 INTERESTING = [
-    "/data/kodi-ps4",
+    "/data/kodi",
     "/data/Loader_Logs.txt",
     "/data/sce_coredumps",
 ]
@@ -299,11 +299,11 @@ def constructor_candidates(number: int) -> list[str]:
 
 def analyse(dest: str, elf: str | None) -> list[str]:
     findings: list[str] = []
-    canary = read_text(remote_file(dest, "/data/kodi-ps4/core-canary.log"))
-    kodi = read_text(remote_file(dest, "/data/kodi-ps4/.kodi/temp/kodi.log"))
+    canary = read_text(remote_file(dest, "/data/kodi/core-canary.log"))
+    kodi = read_text(remote_file(dest, "/data/kodi/.kodi/temp/kodi.log"))
     loader = read_text(remote_file(dest, "/data/Loader_Logs.txt"))
-    initlog = read_text(remote_file(dest, "/data/kodi-ps4/init.log"))
-    renderlog = read_text(remote_file(dest, "/data/kodi-ps4/render.log"))
+    initlog = read_text(remote_file(dest, "/data/kodi/init.log"))
+    renderlog = read_text(remote_file(dest, "/data/kodi/render.log"))
 
     # los coredumps se guardan con la ruta remota (data/sce_coredumps/...)
     dumps = []
@@ -410,7 +410,7 @@ def analyse(dest: str, elf: str | None) -> list[str]:
 
 def watch(dest: str, seconds: int) -> None:
     """Sigue la traza del core mientras la app corre."""
-    path = remote_file(dest, "/data/kodi-ps4/core-canary.log")
+    path = remote_file(dest, "/data/kodi/core-canary.log")
     seen = 0
     deadline = time.time() + seconds
     while time.time() < deadline:
@@ -454,7 +454,7 @@ def main() -> int:
         if args.accion == "wipe":
             for name in ("core-canary.log", "init.log", "render.log",
                          "audio.log", "input.log", ".kodi/temp/kodi.log"):
-                path = f"/data/kodi-ps4/{name}"
+                path = f"/data/kodi/{name}"
                 print(("borrado " if console.delete(path) else "no se pudo borrar ") + path)
         elif args.accion in ("fetch", "all"):
             print(f"trayendo logs a {dest} (ultimos {args.minutes} min)")

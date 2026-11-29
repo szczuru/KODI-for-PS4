@@ -3,7 +3,7 @@
 
 Uso:
   ./scripts/net-canary-summary.py kodi.log
-  ./scripts/net-canary-summary.py build/logs-*/data/kodi-ps4/.kodi/temp/kodi.log
+  ./scripts/net-canary-summary.py build/logs-*/data/kodi/.kodi/temp/kodi.log
 
 No necesita dependencias. Agrupa por host, calcula p50/p95 de DNS, connect,
 TLS y TTFB, y resume MSS, retransmisiones y flags. También entiende las
@@ -121,7 +121,7 @@ def parse(lines: list[str]) -> tuple[list[dict[str, object]], list[dict[str, obj
 def summarize(posts: list[dict[str, object]], pres: list[dict[str, object]],
               socks: list[dict[str, object]]) -> None:
     if not posts and not pres:
-        print("No hay líneas PS4NET. ¿Está creado /data/kodi-ps4/net-canary y reiniciaste Kodi?")
+        print("No hay líneas PS4NET. ¿Está creado /data/kodi/net-canary y reiniciaste Kodi?")
         return
 
     by_host: dict[str, list[dict[str, object]]] = defaultdict(list)

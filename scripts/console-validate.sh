@@ -5,7 +5,7 @@
 # The console only exposes an FTP server, so installing the package and
 # launching the application has to be done from the console UI.  This script
 # uploads the artifacts, waits for the application to run and then checks the
-# logs it writes to /data/kodi-ps4.
+# logs it writes to /data/kodi.
 #
 # Usage:
 #   ./scripts/console-validate.sh upload     # upload the pkg and the eboot
@@ -18,7 +18,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONSOLE="${CONSOLE:-192.0.2.11}"
 CONSOLE_PORT="${CONSOLE_PORT:-2121}"
 FTP="ftp://${CONSOLE}:${CONSOLE_PORT}"
-LOG_DIR="/data/kodi-ps4"
+LOG_DIR="/data/kodi"
 PKG="$REPO_ROOT/dist/IV0000-BREW99999_00-KODIPS4000000000.pkg"
 EBOOT="$REPO_ROOT/build/eboot.bin"
 TIMEOUT="${TIMEOUT:-300}"

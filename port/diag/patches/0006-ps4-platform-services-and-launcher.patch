@@ -1476,7 +1476,7 @@ index 0000000000..9f6cbabacd
 +std::string ProfileDir()
 +{
 +  const char* home = getenv("HOME");
-+  const std::string dir = home && home[0] ? home : "/data/kodi-ps4";
++  const std::string dir = home && home[0] ? home : "/data/kodi";
 +  return dir + "/.kodi/userdata";
 +}
 +
@@ -2441,7 +2441,7 @@ index 0000000000..cfda15874e
 +  // The PS4 does not set HOME, the Kodi profile is kept next to the
 +  // application data.
 +  if (!getenv("HOME"))
-+    setenv("HOME", "/data/kodi-ps4", 1);
++    setenv("HOME", "/data/kodi", 1);
 +
 +  // The resources of the application (skins, system files) are shipped in
 +  // the package and mounted read only.  Kodi looks for them before the

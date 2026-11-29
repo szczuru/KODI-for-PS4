@@ -10,9 +10,9 @@
 
 #include <cstddef>
 
-/* Diagnostic only: when /data/kodi-ps4/mem-canary (or PS4_MEM_CANARY=1)
+/* Diagnostic only: when /data/kodi/mem-canary (or PS4_MEM_CANARY=1)
  * exists, a helper thread appends the flexible/direct memory, the program
- * break and the data/address-space limits to /data/kodi-ps4/mem.log once a
+ * break and the data/address-space limits to /data/kodi/mem.log once a
  * second.  Explicit PS4MemCanaryLog() calls mark the app phases (startup
  * window, PVR client, curl); the log is written with a pre-opened fd so it
  * survives the allocation pressure that triggers the trace. */

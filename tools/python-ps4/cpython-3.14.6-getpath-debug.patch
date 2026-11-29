@@ -55,7 +55,7 @@
 +static void
 +ps4_log_readlines_error(const wchar_t *path, int err)
 +{
-+    FILE *f = fopen("/data/kodi-ps4/python-getpath.log", "a");
++    FILE *f = fopen("/data/kodi/python-getpath.log", "a");
 +    if (f == NULL) {
 +        return;
 +    }
@@ -68,7 +68,7 @@
 +static void
 +ps4_log_getpath_config(PyConfig *config)
 +{
-+    FILE *f = fopen("/data/kodi-ps4/python-getpath.log", "a");
++    FILE *f = fopen("/data/kodi/python-getpath.log", "a");
 +    if (f == NULL) {
 +        return;
 +    }
@@ -130,7 +130,7 @@
 +    PyObject *type = NULL, *value = NULL, *tb = NULL;
 +    PyErr_Fetch(&type, &value, &tb);
 +
-+    FILE *f = fopen("/data/kodi-ps4/python-getpath.log", "a");
++    FILE *f = fopen("/data/kodi/python-getpath.log", "a");
 +    if (f != NULL) {
 +        fprintf(f, "--- getpath error: %s ---\n", stage);
 +        if (type != NULL) {

@@ -26,7 +26,7 @@ void CrashHandler(int sig, siginfo_t* info, void* context)
                          info ? info->si_code : 0, info ? info->si_addr : nullptr);
   if (length > 0)
   {
-    int fd = open("/data/kodi-ps4/render.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    int fd = open("/data/kodi/render.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0)
     {
       ssize_t written = write(fd, buffer, length);
@@ -59,7 +59,7 @@ void InstallCrashHandler()
 } // namespace
 
 int main() {
-  FILE *log = fopen("/data/kodi-ps4/render.log", "w");
+  FILE *log = fopen("/data/kodi/render.log", "w");
   if (log) { fprintf(log, "start\n"); fflush(log); }
 
   InstallCrashHandler();
@@ -93,7 +93,7 @@ int main() {
   for (;;) {
     renderer.RenderFrame();
     if ((frame % 50UL) == 0UL) {
-      FILE *f = fopen("/data/kodi-ps4/render.log", "a");
+      FILE *f = fopen("/data/kodi/render.log", "a");
       if (f) { fprintf(f, "frame=%lu\n", frame); fclose(f); }
     }
     ++frame;
@@ -101,7 +101,7 @@ int main() {
     // A deliberate crash, to check that the handler of the C library of the
     // PS4 writes the trace before the process dies.
     if (frame == 100UL) {
-      FILE *f = fopen("/data/kodi-ps4/render.log", "a");
+      FILE *f = fopen("/data/kodi/render.log", "a");
       if (f) { fprintf(f, "deliberate-crash\n"); fclose(f); }
       volatile int* broken = nullptr;
       *broken = 1;

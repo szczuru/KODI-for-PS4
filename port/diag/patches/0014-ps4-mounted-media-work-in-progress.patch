@@ -1,0 +1,93 @@
+--- a/xbmc/platform/posix/PosixMountProvider.cpp
++++ b/xbmc/platform/posix/PosixMountProvider.cpp
+@@ -18,6 +18,7 @@
+ #if defined(__ORBIS__)
+ #include <cinttypes>
+ #include <cstdio>
++#include <dirent.h>
+ #include <sys/statvfs.h>
+ 
+ namespace
+@@ -63,6 +64,23 @@
+ 
+ void CPosixMountProvider::GetDrives(std::vector<CMediaSource>& drives)
+ {
++#if defined(__ORBIS__)
++  // Orbis has no mount command. Browse only directories exposed by the system.
++  for (const char* path : {"/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
++  {
++    DIR* directory = opendir(path);
++    if (!directory)
++      continue;
++    closedir(directory);
++
++    CMediaSource share;
++    share.strPath = path;
++    share.strName = path;
++    share.m_iDriveType = SourceType::REMOVABLE;
++    share.m_ignore = true;
++    drives.push_back(share);
++  }
++#else
+   std::vector<std::string> result;
+ 
+   CRegExp reMount;
+@@ -115,6 +133,7 @@
+     share.m_ignore = true;
+     drives.push_back(share);
+   }
++#endif
+ }
+ 
+ std::vector<std::string> CPosixMountProvider::GetDiskUsage()
+@@ -161,7 +180,7 @@
+ bool CPosixMountProvider::Eject(const std::string& mountpath)
+ {
+ 
+-#if !defined(TARGET_DARWIN_EMBEDDED)
++#if !defined(TARGET_DARWIN_EMBEDDED) && !defined(__ORBIS__)
+   // just go ahead and try to umount the disk
+   // if it does umount, life is good, if not, no loss.
+   // Single quoted, as the mount point can be named after a volume label the shell must not expand
+@@ -181,7 +200,15 @@
+ {
+   std::vector<CMediaSource> drives;
+   GetRemovableDrives(drives);
++#if defined(__ORBIS__)
++  std::vector<std::string> paths;
++  for (const auto& drive : drives)
++    paths.push_back(drive.strPath);
++  const bool changed = paths != m_removablePaths;
++  m_removablePaths = std::move(paths);
++#else
+   bool changed = drives.size() != m_removableLength;
+   m_removableLength = drives.size();
++#endif
+   return changed;
+ }
+--- a/xbmc/platform/posix/PosixMountProvider.h
++++ b/xbmc/platform/posix/PosixMountProvider.h
+@@ -22,9 +22,15 @@
+   void Initialize() override;
+   void Stop() override { }
+ 
++#if defined(__ORBIS__)
++  void GetLocalDrives(std::vector<CMediaSource>& localDrives) override { }
++  void GetRemovableDrives(std::vector<CMediaSource>& removableDrives) override
++  { GetDrives(removableDrives); }
++#else
+   void GetLocalDrives(std::vector<CMediaSource>& localDrives) override { GetDrives(localDrives); }
+   void GetRemovableDrives(std::vector<CMediaSource>& removableDrives) override
+   { /*GetDrives(removableDrives);*/ }
++#endif
+ 
+   std::vector<std::string> GetDiskUsage() override;
+ 
+@@ -35,4 +41,7 @@
+   void GetDrives(std::vector<CMediaSource>& drives);
+ 
+   unsigned int m_removableLength;
++#if defined(__ORBIS__)
++  std::vector<std::string> m_removablePaths;
++#endif
+ };

@@ -16,6 +16,14 @@ reviewable.
 
 ## Status
 
+This fork is rebuilding the upstream development series on GitHub Actions.
+The upstream results below have not yet been reproduced on our PS4 Slim
+(firmware 9.00). Runtime data and logs use `/data/kodi`.
+The development series lists readable `/mnt/disc`, `/mnt/usb0` and
+`/mnt/usb1` directories as removable sources. The operating system must
+already expose the disc filesystem; this does not mount or decrypt discs.
+Hardware HEVC integration is still pending.
+
 - Kodi core builds, links and starts on the PS4.
 - The Estuary GUI renders through the GNM/GLES shim; text, menus and the
   controller work.
@@ -31,7 +39,7 @@ reviewable.
   HTTP(S) (HLS, DASH, MP4, MPEG-TS); Curl keeps OpenSSL for M3U, logos,
   EPG and addons. The native client is the one accepted by the live CDN
   WAF; OpenSSL and mbedTLS are reset after the master. Toggle:
-  `/data/kodi-ps4/native-http` or `native-https`. See
+  `/data/kodi/native-http` or `native-https`. See
   `docs/ARCHITECTURE.md`.
 - System Info reads real memory, CPU usage/frequency/temperature and
   storage through `statvfs("/user")` (no AppContent, which could crash).

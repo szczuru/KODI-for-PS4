@@ -4,7 +4,7 @@
 #
 # Por defecto solo lo que es **reciente** (los ultimos MINUTOS) y lo que
 # sirve para diagnosticar:
-#   /data/kodi-ps4/         logs de las apps (init, render, core-canary, kodi.log)
+#   /data/kodi/         logs de las apps (init, render, core-canary, kodi.log)
 #   /data/Loader_Logs.txt   log del loader de PS4
 #   /data/sce_coredumps/    coredumps de las apps
 #   listados de /user/data/pkg y /user/data/FPKGi/Downloads
@@ -101,9 +101,9 @@ fetch_dir() {
 log "destino: $DEST   (logs de los ultimos ${MAX_AGE} min)"
 
 # --- logs de las aplicaciones (lo importante) ------------------------------
-fetch_dir "/data/kodi-ps4" "$DEST/kodi-ps4"
+fetch_dir "/data/kodi" "$DEST/kodi-ps4"
 # el log de Kodi esta en .kodi/temp, se trae siempre (es pequeno)
-fetch_file "/data/kodi-ps4/.kodi/temp/kodi.log" "$DEST/kodi-ps4/.kodi/temp/kodi.log"
+fetch_file "/data/kodi/.kodi/temp/kodi.log" "$DEST/kodi-ps4/.kodi/temp/kodi.log"
 
 # --- log del loader -------------------------------------------------------
 fetch_file "/data/Loader_Logs.txt" "$DEST/Loader_Logs.txt"

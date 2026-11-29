@@ -43,9 +43,9 @@ delete() {
 
 log "limpiando los logs de las apps"
 for f in core-canary.log init.log render.log audio.log input.log; do
-  delete "/data/kodi-ps4/${f}"
+  delete "/data/kodi/${f}"
 done
-delete "/data/kodi-ps4/.kodi/temp/kodi.log"
+delete "/data/kodi/.kodi/temp/kodi.log"
 
 log "quedan:"
-curl -s --max-time 20 "${FTP}/data/kodi-ps4/" | awk '$5 > 0 {printf "  %-24s %8s bytes\n", $NF, $5}'
+curl -s --max-time 20 "${FTP}/data/kodi/" | awk '$5 > 0 {printf "  %-24s %8s bytes\n", $NF, $5}'

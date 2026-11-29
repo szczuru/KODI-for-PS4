@@ -4,7 +4,7 @@ Subject: [PATCH] libavcodec: PS4 Videodec2 H.264 hardware decoder
 Port of the wiliwili/Moonlight-ps4 Videodec2 decoder to FFmpeg 9.0.2.
 Adds h264_videodec2 (NV12 output), the Orbis module loader and direct-memory
 helpers, and the configure/Makefile registration.  The decoder is selected
-by Kodi only when /data/kodi-ps4/videodec2 exists.
+by Kodi only when /data/kodi/videodec2 exists.
 ---
 --- a/configure
 +++ b/configure
@@ -1754,7 +1754,7 @@ by Kodi only when /data/kodi-ps4/videodec2 exists.
 +
 +    memcpy(try_list, defaults, sizeof(defaults));
 +    {
-+        FILE* f = fopen("/data/kodi-ps4/videodec2-queue", "r");
++        FILE* f = fopen("/data/kodi/videodec2-queue", "r");
 +        if (f) {
 +            unsigned p = 0, q = 0;
 +            if (fscanf(f, "%u %u", &p, &q) == 2) {

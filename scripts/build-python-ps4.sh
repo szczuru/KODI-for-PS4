@@ -54,7 +54,7 @@ log "aplicando parches Orbis"
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis.patch" \
   || die "CPython patch failed"
 # La instrumentación de getpath escribe la excepción real en
-# /data/kodi-ps4/python-getpath.log; sin ella solo se ve el genérico
+# /data/kodi/python-getpath.log; sin ella solo se ve el genérico
 # "error evaluating path".
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-getpath-debug.patch" \
   || die "CPython getpath debug patch failed"

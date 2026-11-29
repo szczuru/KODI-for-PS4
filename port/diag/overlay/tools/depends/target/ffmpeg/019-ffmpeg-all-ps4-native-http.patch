@@ -4,7 +4,7 @@ Subject: [PATCH] libavformat: native PS4 HTTP/HTTPS transport via libSceHttp
 Route FFmpeg HTTP and HTTPS through the PS4 system HTTP/TLS stack.
 Covers HLS, DASH, progressive MP4 and MPEG-TS over HTTP(S).  One shared
 template avoids per-URL SSL allocations.  The built-in protocols remain
-available when the /data/kodi-ps4/native-http toggle is absent.
+available when the /data/kodi/native-http toggle is absent.
 ---
 --- a/libavformat/avio.c
 +++ b/libavformat/avio.c
@@ -57,7 +57,7 @@ available when the /data/kodi-ps4/native-http toggle is absent.
 + * TLS stack is the client accepted by the the live CDN WAF; the OpenSSL and
 + * mbedTLS clients are reset after the media playlist request.
 + *
-+ * Enabled from Kodi with /data/kodi-ps4/native-https.  The built-in
++ * Enabled from Kodi with /data/kodi/native-https.  The built-in
 + * FFmpeg HTTPS protocol remains available when the toggle is absent.
 + *
 + * This file is part of FFmpeg.
@@ -99,9 +99,9 @@ available when the /data/kodi-ps4/native-http toggle is absent.
 +    if (enabled < 0)
 +    {
 +        enabled = (getenv("PS4_HTTP_NATIVE_LOG") != NULL ||
-+                   access("/data/kodi-ps4/http-native.log", F_OK) == 0 ||
-+                   access("/data/kodi-ps4/native-http", F_OK) == 0 ||
-+                   access("/data/kodi-ps4/native-https", F_OK) == 0)
++                   access("/data/kodi/http-native.log", F_OK) == 0 ||
++                   access("/data/kodi/native-http", F_OK) == 0 ||
++                   access("/data/kodi/native-https", F_OK) == 0)
 +                      ? 1
 +                      : 0;
 +    }
@@ -135,7 +135,7 @@ available when the /data/kodi-ps4/native-http toggle is absent.
 +        total = sizeof(line) - 1;
 +    if (total + 1 < sizeof(line))
 +        line[total++] = '\n';
-+    const int fd = open("/data/kodi-ps4/http-native.log",
++    const int fd = open("/data/kodi/http-native.log",
 +                        O_WRONLY | O_CREAT | O_APPEND, 0644);
 +    if (fd >= 0)
 +    {

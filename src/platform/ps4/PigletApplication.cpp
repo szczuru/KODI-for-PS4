@@ -47,7 +47,7 @@ namespace nik {
     }
 
     bool PigletApplication::loadModules() {
-        FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+        FILE *lf=fopen("/data/kodi/init.log","a");
         if (lf){fputs("loadModules()\n",lf);fflush(lf);fclose(lf);}
         int ret{-1};
         int mstart_ret{0};
@@ -68,7 +68,7 @@ namespace nik {
         piglet = static_cast<int32_t>(sceKernelLoadStartModule(pigletname.c_str(), 0, nullptr, 0, nullptr, &mstart_ret));
         if (piglet < ORBIS_OK) {
             std::cerr << "Failed to load the Piglet module, err=0x" << std::hex << piglet << std::endl;
-            FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+            FILE *lf=fopen("/data/kodi/init.log","a");
             if (lf){fprintf(lf,"piglet_module_load_failed=0x%x\n",piglet);fflush(lf);fclose(lf);}
             return false;
         }
@@ -79,7 +79,7 @@ namespace nik {
         precompiledprx = static_cast<int32_t>(sceKernelLoadStartModule(precompiledname.c_str(), 0, nullptr, 0, nullptr, &mstart_ret));
         if (precompiledprx < ORBIS_OK) {
             std::cerr << "Failed to load the Precompiled Shaders module, err=0x" << std::hex << precompiledprx << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         std::cout << "PrecompiledShaders module_start() = " << mstart_ret << std::endl;
@@ -114,7 +114,7 @@ namespace nik {
     }
 
     bool PigletApplication::createContext(int width, int height) {
-        FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+        FILE *lf=fopen("/data/kodi/init.log","a");
         if (lf){fprintf(lf,"createContext %d x %d\n",width,height);fflush(lf);fclose(lf);}
         // thanks flat_z!
         OrbisPglConfig pgl_config{};
@@ -170,19 +170,19 @@ namespace nik {
 
         if (!scePigletSetConfigurationVSH(&pgl_config)) {
             std::cerr << "scePigletSetConfigurationVSH failed." << std::endl;
-            FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+            FILE *lf=fopen("/data/kodi/init.log","a");
             if (lf){fputs("piglet_config_fail\n",lf);fflush(lf);fclose(lf);}
             return false;
         }
-        FILE *lf2=fopen("/data/kodi-ps4/init.log","a");
+        FILE *lf2=fopen("/data/kodi/init.log","a");
         if (lf2){fputs("piglet_config_ok\n",lf2);fflush(lf2);fclose(lf2);}
 
         s_display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        FILE *lf3=fopen("/data/kodi-ps4/init.log","a");
+        FILE *lf3=fopen("/data/kodi/init.log","a");
         if (lf3){fprintf(lf3,"egl_getdisplay=0x%p\n",(void*)s_display);fflush(lf3);fclose(lf3);}
         if (s_display == EGL_NO_DISPLAY) {
             std::cerr << "eglGetDisplay failed." << std::endl;;
-            FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+            FILE *lf=fopen("/data/kodi/init.log","a");
             if (lf){fputs("egl_nodisplay\n",lf);fflush(lf);fclose(lf);}
             return false;
         }
@@ -190,30 +190,30 @@ namespace nik {
         if (!eglInitialize(s_display, &major, &minor)) {
             ret = eglGetError();
             std::cerr << "eglInitialize failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         if (!eglBindAPI(EGL_OPENGL_ES_API)) {
             ret = eglGetError();
             std::cerr << "eglBindAPI failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         if (!eglSwapInterval(s_display, 0)) {
             ret = eglGetError();
             std::cerr << "eglSwapInterval failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         if (!eglChooseConfig(s_display, attribs, &config, 1, &num_configs)) {
             ret = eglGetError();
             std::cerr << "eglChooseConfig failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         if (num_configs < 1) {
             std::cerr << "No available configuration found. num_configs=" << num_configs << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         std::cout << "Piglet num_configs = " << num_configs << std::endl;
@@ -223,23 +223,23 @@ namespace nik {
         if (s_surface == EGL_NO_SURFACE) {
             ret = eglGetError();
             std::cerr << "eglCreateWindowSurface failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_context = eglCreateContext(s_display, config, EGL_NO_CONTEXT, ctx_attribs);
         if (s_context == EGL_NO_CONTEXT) {
             ret = eglGetError();
             std::cerr << "eglCreateContext failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         if (!eglMakeCurrent(s_display, s_surface, s_surface, s_context)) {
             ret = eglGetError();
             std::cerr << "eglMakeCurrent failed: 0x" << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
-        {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fputs("context_ok\n",lf);fflush(lf);fclose(lf);}}
+        {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fputs("context_ok\n",lf);fflush(lf);fclose(lf);}}
         std::cout << "GL_VERSION:  "  << reinterpret_cast<const char*>(glGetString(GL_VERSION )) << std::endl;
         std::cout << "GL_VENDOR:   "  << reinterpret_cast<const char*>(glGetString(GL_VENDOR  )) << std::endl;
         std::cout << "GL_RENDERER: "  << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << std::endl;
@@ -288,7 +288,7 @@ namespace nik {
         // a PNG must be at least 1x1 px in size, and contain at least one channel.
         if (!png_data || png_width < 1 || png_height < 1 || png_channels < 1) {
             std::cerr << "stbi_load failed to load the PNG at " << texturePath << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_cat_width = png_width;
@@ -305,42 +305,42 @@ namespace nik {
         ret = glGetError();
         if (ret) {
             std::cerr << "glPixelStorei failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glGenTextures(1, &s_texture_id);
         ret = glGetError();
         if (ret) {
             std::cerr << "glGenTextures failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glBindTexture(GL_TEXTURE_2D, s_texture_id);
         ret = glGetError();
         if (ret) {
             std::cerr << "glBindTexture failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, png_width, png_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, png_data);
         ret = glGetError();
         if (ret) {
             std::cerr << "glTexImage2D failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         ret = glGetError();
         if (ret) {
             std::cerr << "glTexParameteri 1 failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         ret = glGetError();
         if (ret) {
             std::cerr << "glTexParameteri 2 failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         stbi_image_free(png_data);
@@ -380,26 +380,26 @@ namespace nik {
 
         if (vert.second == 0 || frag.second == 0) {
             std::cerr << "Failed to fetch precompiled shaders." << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
         
 
         fragment_id = glCreateShader(GL_FRAGMENT_SHADER);
         if (!fragment_id) {
             std::cerr << "glCreateShader frag failed: " << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         vertex_id = glCreateShader(GL_VERTEX_SHADER);
         if (!vertex_id) {
             std::cerr << "glCreateShader vert failed: " << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_program_id = glCreateProgram();
         if (!s_program_id) {
             std::cerr << "glCreateProgram failed: " << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         // PS4's glShaderBinary only has format 0 which is PSSL
@@ -408,35 +408,35 @@ namespace nik {
         ret = glGetError();
         if (ret) {
             std::cerr << "glShaderBinary vert failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
         
         glShaderBinary(1, &fragment_id, 0, frag.first, frag.second);
         ret = glGetError();
         if (ret) {
             std::cerr << "glShaderBinary frag failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glAttachShader(s_program_id, vertex_id);
         ret = glGetError();
         if (ret) {
             std::cerr << "glAttachShader vert failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glAttachShader(s_program_id, fragment_id);
         ret = glGetError();
         if (ret) {
             std::cerr << "glAttachShader frag failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         glLinkProgram(s_program_id);
         ret = glGetError();
         if (ret) {
             std::cerr << "glLinkProgram failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         // fetch shader stuff:
@@ -444,42 +444,42 @@ namespace nik {
         ret = glGetError();
         if (ret || s_u_modelViewMatrix < 0) {
             std::cerr << "glGetUniformLocation u_modelViewMatrix failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_u_projectionMatrix = glGetUniformLocation(s_program_id, "u_projectionMatrix");
         ret = glGetError();
         if (ret || s_u_projectionMatrix < 0) {
             std::cerr << "glGetUniformLocation u_projectionMatrix failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_u_textureSpaceMatrix = glGetUniformLocation(s_program_id, "u_textureSpaceMatrix");
         ret = glGetError();
         if (ret || s_u_textureSpaceMatrix < 0) {
             std::cerr << "glGetUniformLocation u_projectionMatrix failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_s_sampler = glGetUniformLocation(s_program_id, "s_sampler");
         ret = glGetError();
         if (ret || s_s_sampler < 0) {
             std::cerr << "glGetUniformLocation s_sampler failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_u_opacity = glGetUniformLocation(s_program_id, "u_opacity");
         ret = glGetError();
         if (ret || s_u_opacity < 0) {
             std::cerr << "glGetUniformLocation u_opacity failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         s_a_vertex = glGetAttribLocation(s_program_id, "a_vertex");
         ret = glGetError();
         if (ret || s_a_vertex < 0) {
             std::cerr << "glGetAttribLocation a_vertex failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         std::cout << "Shader fetch OK." << std::endl;
@@ -529,7 +529,7 @@ namespace nik {
         ret = glGetError();
         if (ret) {
             std::cerr << "glDeleteShader vert failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         vertex_id = GL_NONE;
@@ -538,7 +538,7 @@ namespace nik {
         ret = glGetError();
         if (ret) {
             std::cerr << "glDeleteShader frag failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         fragment_id = GL_NONE;
@@ -574,7 +574,7 @@ namespace nik {
         ret = sceSystemServiceHideSplashScreen();
         if (ret < ORBIS_OK) {
             std::cerr << "sceSystemServiceHideSplashScreen failed: " << std::hex << ret << std::endl;
-            {FILE*lf=fopen("/data/kodi-ps4/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
+            {FILE*lf=fopen("/data/kodi/init.log","a"); if(lf){fprintf(lf,"goto_err line=%d\n",__LINE__);fflush(lf);fclose(lf);} goto err; }
         }
 
         std::cout << "setup OK" << std::endl;
@@ -640,7 +640,7 @@ namespace nik {
     }
 
     bool PigletApplication::Init() {
-        FILE *lf=fopen("/data/kodi-ps4/init.log","a");
+        FILE *lf=fopen("/data/kodi/init.log","a");
         if (lf){fputs("Init()\n",lf);fflush(lf);fclose(lf);}
         if (!loadModules()) {
             std::cerr << "Module load failed." << std::endl;

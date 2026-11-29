@@ -118,7 +118,7 @@ index 333d41d393..95fca709f0 100644
 +namespace
 +{
 +
-+constexpr const char* kCrashLog = "/data/kodi-ps4/crash.log";
++constexpr const char* kCrashLog = "/data/kodi/crash.log";
 +
 +struct CrashBacktrace
 +{
@@ -182,9 +182,9 @@ index 333d41d393..95fca709f0 100644
 +
 +void InstallPS4CrashHandler()
 +{
-+  /* Diagnostic switch: create /data/kodi-ps4/crash-handler over FTP (or set
++  /* Diagnostic switch: create /data/kodi/crash-handler over FTP (or set
 +   * PS4_CRASH_HANDLER=1) before launch.  Release runs stay trace-free. */
-+  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi-ps4/crash-handler", F_OK) != 0)
++  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi/crash-handler", F_OK) != 0)
 +    return;
 +
 +  static char altstack[64 * 1024];

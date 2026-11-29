@@ -291,8 +291,8 @@ index baa55cea86..c3cd68ef3b 100644
 ++static void ps4_apply_net_policy(void *ctx, int fd)
 ++{
 ++    static int logged;
-++    int policy = ps4_read_net_int("/data/kodi-ps4/net-policy", -1);
-++    int priority = ps4_read_net_int("/data/kodi-ps4/net-priority", -1);
+++    int policy = ps4_read_net_int("/data/kodi/net-policy", -1);
+++    int priority = ps4_read_net_int("/data/kodi/net-priority", -1);
 ++    int rc;
 ++
 ++    if (priority >= 0) {
@@ -321,7 +321,7 @@ index baa55cea86..c3cd68ef3b 100644
 ++    static int cached = -1;
 ++    if (cached < 0) {
 ++        cached = 1;
-++        FILE *f = fopen("/data/kodi-ps4/tcp-quickack", "r");
+++        FILE *f = fopen("/data/kodi/tcp-quickack", "r");
 ++        if (f) {
 ++            int value = 1;
 ++            if (fscanf(f, "%d", &value) == 1)
@@ -337,7 +337,7 @@ index baa55cea86..c3cd68ef3b 100644
 ++    static int cached = -1;
 ++    if (cached < 0) {
 ++        cached = 1;
-++        FILE *f = fopen("/data/kodi-ps4/tcp-wire-trace", "r");
+++        FILE *f = fopen("/data/kodi/tcp-wire-trace", "r");
 ++        if (f) {
 ++            int value = 1;
 ++            if (fscanf(f, "%d", &value) == 1)
@@ -361,7 +361,7 @@ index baa55cea86..c3cd68ef3b 100644
  +        int keepintvl = 10;
  +        int keepcnt = 3;
 ++#if defined(__ORBIS__)
-++        keepidle = ps4_read_net_int("/data/kodi-ps4/tcp-keepidle", 30);
+++        keepidle = ps4_read_net_int("/data/kodi/tcp-keepidle", 30);
 ++#endif
 ++        if (keepidle < 1) keepidle = 1;
 ++        if (keepidle > 60) keepidle = 60;
@@ -410,7 +410,7 @@ index baa55cea86..c3cd68ef3b 100644
 ++    }
 ++    /* Honour the same socket-buffer override as the curl path. */
 ++    if (s->recv_buffer_size == 262144 && s->send_buffer_size == 262144) {
-++        FILE *f = fopen("/data/kodi-ps4/net-buffer-kb", "r");
+++        FILE *f = fopen("/data/kodi/net-buffer-kb", "r");
 ++        if (f) {
 ++            int kb = 0;
 ++            if (fscanf(f, "%d", &kb) == 1 && kb >= 64 && kb <= 2048) {
@@ -587,7 +587,7 @@ index 52fed894fc..e0ceca6f52 100644
  
 +if(CORE_PLATFORM_NAME STREQUAL "ps4")
 +  # PS4 Videodec2 H.264 hardware decoder (libSceVideodec2).  Kodi selects it
-+  # only when /data/kodi-ps4/videodec2 exists.
++  # only when /data/kodi/videodec2 exists.
 +  list(APPEND ffmpeg_conf --enable-videodec2)
 +endif()
 +
@@ -645,13 +645,13 @@ index 0960d122dd..9bec79f505 100644
 +  /* Safety net for large decodes: the JobWorker SIGSEGV happens while image
 +   * jobs are running.  Channel icons are requested at guide size and need
 +   * about 1 MB, so they must keep loading while video lowers flex.
-+   * Creating /data/kodi-ps4/image-no-guard disables the 64 MB reserve if an
++   * Creating /data/kodi/image-no-guard disables the 64 MB reserve if an
 +   * operator needs to A/B it. */
 +  constexpr uint64_t kMaxDeferredPixels = 512ULL * 512ULL;
 +  const bool smallRequest =
 +      m_targetWidth > 0 && m_targetHeight > 0 &&
 +      static_cast<uint64_t>(m_targetWidth) * m_targetHeight <= kMaxDeferredPixels;
-+  if (!smallRequest && access("/data/kodi-ps4/image-no-guard", F_OK) != 0)
++  if (!smallRequest && access("/data/kodi/image-no-guard", F_OK) != 0)
 +  {
 +    constexpr uint64_t kMinFlexibleBytes = 64ULL * 1024ULL * 1024ULL;
 +    const uint64_t flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
@@ -687,16 +687,16 @@ index 000d332ee7..62c8f7ec77 100644
  {
 -  return std::max(1U, CJobManager::GetMaxPausableWorkers() / 2);
 +  /* Generic background concurrency, with an optional PS4 override through
-+   * /data/kodi-ps4/image-workers.  The cache is meant to work normally for
++   * /data/kodi/image-workers.  The cache is meant to work normally for
 +   * PVR logos and add-on artwork; a low fixed cap made the first listing
 +   * appear to have no images. */
 +  unsigned int workers = std::max(1U, CJobManager::GetMaxPausableWorkers() / 2);
 +#if defined(TARGET_PS4)
 +  /* The pausable pool is small (4 on this console); keep the diagnostic
 +   * default at 2 workers so the image jobs do not add concurrency to the
-+   * JobWorker crash.  /data/kodi-ps4/image-workers can raise it (1..8). */
++   * JobWorker crash.  /data/kodi/image-workers can raise it (1..8). */
 +  workers = std::max(workers, 2U);
-+  if (std::FILE* f = std::fopen("/data/kodi-ps4/image-workers", "r"))
++  if (std::FILE* f = std::fopen("/data/kodi/image-workers", "r"))
 +  {
 +    int value = static_cast<int>(workers);
 +    if (std::fscanf(f, "%d", &value) == 1)
@@ -811,7 +811,7 @@ index 420f786528..058f13c61a 100644
 +int PS4RepoDelaySeconds()
 +{
 +  int seconds = 120;
-+  if (FILE* file = fopen("/data/kodi-ps4/repo-delay", "r"))
++  if (FILE* file = fopen("/data/kodi/repo-delay", "r"))
 +  {
 +    int value = 0;
 +    if (fscanf(file, "%d", &value) == 1)
@@ -827,7 +827,7 @@ index 420f786528..058f13c61a 100644
 +
 +bool PS4RepoSkip()
 +{
-+  return access("/data/kodi-ps4/repo-skip", F_OK) == 0;
++  return access("/data/kodi/repo-skip", F_OK) == 0;
 +}
 +} // namespace
 +#endif
@@ -893,7 +893,7 @@ index 420f786528..058f13c61a 100644
  
 +#if defined(TARGET_PS4)
 +  /* The repository catalog is the largest optional allocation at startup.
-+   * Keep the first check away from the Home/PVR load; /data/kodi-ps4/repo-delay
++   * Keep the first check away from the Home/PVR load; /data/kodi/repo-delay
 +   * overrides the 120 s default (0..600). */
 +  if (scheduleType == UpdateScheduleType::First)
 +  {
@@ -1019,7 +1019,7 @@ index 566ad1c04d..72c21cb10f 100644
 + * file so release runs generate no traffic. */
 +void PS4NetSpeedtestThread()
 +{
-+  FILE* f = std::fopen("/data/kodi-ps4/speedtest-url", "r");
++  FILE* f = std::fopen("/data/kodi/speedtest-url", "r");
 +  if (!f)
 +    return;
 +
@@ -1039,7 +1039,7 @@ index 566ad1c04d..72c21cb10f 100644
 +    return;
 +
 +  int seconds = 10;
-+  if (FILE* sf = std::fopen("/data/kodi-ps4/speedtest-seconds", "r"))
++  if (FILE* sf = std::fopen("/data/kodi/speedtest-seconds", "r"))
 +  {
 +    if (std::fscanf(sf, "%d", &seconds) != 1)
 +      seconds = 10;
@@ -1167,7 +1167,7 @@ index 566ad1c04d..72c21cb10f 100644
 +   * after ProcessSlow, and the 0.1.1q SIGSEGV (ExceptionCode 11) followed
 +   * the immediate cleanup by one second.  Threshold and behaviour are
 +   * generic; override with PS4_MEMORY_GUARD_MB or
-+   * /data/kodi-ps4/memory-guard-mb (64..1024 MB). */
++   * /data/kodi/memory-guard-mb (64..1024 MB). */
 +  {
 +    static const uint64_t guardThreshold = []()
 +    {
@@ -1175,7 +1175,7 @@ index 566ad1c04d..72c21cb10f 100644
 +       * cleanup: with flex ~141 MB (healthy) a 160 MB threshold freed the
 +       * channel icons on every pass and raced the GUI/GPU.  96 MB only fires
 +       * when the flexible pool is actually low.  Override with
-+       * PS4_MEMORY_GUARD_MB or /data/kodi-ps4/memory-guard-mb. */
++       * PS4_MEMORY_GUARD_MB or /data/kodi/memory-guard-mb. */
 +      int megabytes = 96;
 +      if (const char* env = getenv("PS4_MEMORY_GUARD_MB"))
 +      {
@@ -1183,7 +1183,7 @@ index 566ad1c04d..72c21cb10f 100644
 +        if (value >= 64 && value <= 1024)
 +          megabytes = value;
 +      }
-+      else if (FILE* file = fopen("/data/kodi-ps4/memory-guard-mb", "r"))
++      else if (FILE* file = fopen("/data/kodi/memory-guard-mb", "r"))
 +      {
 +        int value = 0;
 +        if (fscanf(file, "%d", &value) == 1 && value >= 64 && value <= 1024)
@@ -1377,11 +1377,11 @@ index 34ba54ec42..f584b5092b 100644
  
 +#if defined(TARGET_PS4)
 +  /* Optional PS4 Videodec2 (libSceVideodec2) H.264 hardware decoder.
-+   * Kept behind /data/kodi-ps4/videodec2 so the software path remains the
++   * Kept behind /data/kodi/videodec2 so the software path remains the
 +   * default until the hardware decoder is validated on console. */
 +  if (!pCodec && hints.codec == AV_CODEC_ID_H264 && m_decoderState == STATE_NONE &&
 +      !(hints.codecOptions & CODEC_FORCE_SOFTWARE) &&
-+      access("/data/kodi-ps4/videodec2", F_OK) == 0)
++      access("/data/kodi/videodec2", F_OK) == 0)
 +  {
 +    pCodec = avcodec_find_decoder_by_name("h264_videodec2");
 +    if (pCodec)
@@ -1401,9 +1401,9 @@ index 34ba54ec42..f584b5092b 100644
 +#if defined(TARGET_PS4)
 +      /* Optional performance/diagnostic override.  The generic 1.5x rule
 +       * oversubscribes the console's 8 small cores (12 decoder threads);
-+       * /data/kodi-ps4/video-threads lets an operator test 4..8 without a
++       * /data/kodi/video-threads lets an operator test 4..8 without a
 +       * rebuild.  The upstream value stays the default. */
-+      if (std::FILE* f = std::fopen("/data/kodi-ps4/video-threads", "r"))
++      if (std::FILE* f = std::fopen("/data/kodi/video-threads", "r"))
 +      {
 +        int value = num_threads;
 +        if (std::fscanf(f, "%d", &value) == 1)
@@ -1424,7 +1424,7 @@ index 34ba54ec42..f584b5092b 100644
 +  if (pCodec && std::strcmp(pCodec->name, "h264_videodec2") == 0)
 +  {
 +    int pipeline = 2;
-+    if (std::FILE* f = std::fopen("/data/kodi-ps4/videodec2-pipeline", "r"))
++    if (std::FILE* f = std::fopen("/data/kodi/videodec2-pipeline", "r"))
 +    {
 +      if (std::fscanf(f, "%d", &pipeline) != 1)
 +        pipeline = 2;
@@ -1433,7 +1433,7 @@ index 34ba54ec42..f584b5092b 100644
 +    pipeline = std::max(1, std::min(pipeline, 4));
 +
 +    int fixSps = 0;
-+    if (std::FILE* f = std::fopen("/data/kodi-ps4/videodec2-sps", "r"))
++    if (std::FILE* f = std::fopen("/data/kodi/videodec2-sps", "r"))
 +    {
 +      if (std::fscanf(f, "%d", &fixSps) != 1)
 +        fixSps = 0;
@@ -1540,16 +1540,16 @@ index 0a528bb20a..75f2ebcfb5 100644
 +    /* HLS segment fetches pay the same retransmission timeout.  Keep the
 +     * HTTP connection, fetch the next segment while the current one is still
 +     * being read, and start far enough behind the live edge to absorb two
-+     * 5 s stalls.  /data/kodi-ps4/hls-live-index overrides the -6 default. */
++     * 5 s stalls.  /data/kodi/hls-live-index overrides the -6 default. */
 +    if (url.Get().find(".m3u8") != std::string::npos)
 +    {
 +      /* Start 5 segments behind the live edge: the CDN window is ~7 segments,
 +       * so -5 stays inside it while giving ~25 s of buffer to ride out a slow
 +       * segment fetch.  -3 left zero headroom and the demuxer had to skip
 +       * expired segments (PTS jump -> visible fast-forward).  Overridable via
-+       * /data/kodi-ps4/hls-live-index. */
++       * /data/kodi/hls-live-index. */
 +      int liveIndex = -5;
-+      if (FILE* f = fopen("/data/kodi-ps4/hls-live-index", "r"))
++      if (FILE* f = fopen("/data/kodi/hls-live-index", "r"))
 +      {
 +        int value = 0;
 +        if (fscanf(f, "%d", &value) == 1 && value < 0 && value >= -20)
@@ -1561,10 +1561,10 @@ index 0a528bb20a..75f2ebcfb5 100644
 +       * protocol is not HTTPContext, so keepalive must stay off while
 +       * native HTTPS is enabled; the built-in http(s) path may keep it. */
 +      int httpPersistent = 0;
-+      if (access("/data/kodi-ps4/native-https", F_OK) != 0 &&
-+          access("/data/kodi-ps4/native-http", F_OK) != 0)
++      if (access("/data/kodi/native-https", F_OK) != 0 &&
++          access("/data/kodi/native-http", F_OK) != 0)
 +        httpPersistent = 1;
-+      if (FILE* f = fopen("/data/kodi-ps4/http-persistent", "r"))
++      if (FILE* f = fopen("/data/kodi/http-persistent", "r"))
 +      {
 +        int value = 0;
 +        if (fscanf(f, "%d", &value) == 1 && (value == 0 || value == 1))
@@ -1573,23 +1573,23 @@ index 0a528bb20a..75f2ebcfb5 100644
 +      }
 +      /* Never enable keepalive with the native protocol, even if the
 +       * diagnostic file says 1: the type confusion corrupts the heap. */
-+      if (access("/data/kodi-ps4/native-https", F_OK) == 0 ||
-+          access("/data/kodi-ps4/native-http", F_OK) == 0)
++      if (access("/data/kodi/native-https", F_OK) == 0 ||
++          access("/data/kodi/native-http", F_OK) == 0)
 +        httpPersistent = 0;
 +      av_dict_set_int(&options, "http_persistent", httpPersistent, 0);
 +      /* http_multiple enables FFmpeg HLS prefetching: while reading
 +       * segment N, segment N+1 is requested in parallel. With TLS session
 +       * resumption now active and multi-host cached, the prefetch connection
 +       * handshakes in <200ms. Keep prefetch on by default to avoid segment
-+       * expiration stalls. Create /data/kodi-ps4/hls-multiple with 0 for A/B. */
++       * expiration stalls. Create /data/kodi/hls-multiple with 0 for A/B. */
 +      /* Prefetch (http_multiple=1) opens a parallel connection for the next
 +       * segment, hiding the per-segment TCP/TLS handshake while the current
 +       * one plays.  The CDN alternates Connection: keep-alive / close, so
 +       * without prefetch every fetch pays a full handshake and the buffer
-+       * has zero headroom.  Create /data/kodi-ps4/hls-multiple with 0 to
++       * has zero headroom.  Create /data/kodi/hls-multiple with 0 to
 +       * fall back to sequential fetch for A/B. */
 +      int httpMultiple = 1;
-+      if (FILE* f = fopen("/data/kodi-ps4/hls-multiple", "r"))
++      if (FILE* f = fopen("/data/kodi/hls-multiple", "r"))
 +      {
 +        int value = 0;
 +        if (fscanf(f, "%d", &value) == 1 && (value == 0 || value == 1))
@@ -1606,8 +1606,8 @@ index 0a528bb20a..75f2ebcfb5 100644
 +      /* FFmpeg's reconnect on HLS segments is a busy loop on CDNs that cut
 +       * a segment short: it retries the same URL over and over and the
 +       * demuxer never advances.  Keep it off for HLS by default; creating
-+       * /data/kodi-ps4/hls-reconnect restores the old behaviour for A/B. */
-+      if (access("/data/kodi-ps4/hls-reconnect", F_OK) != 0)
++       * /data/kodi/hls-reconnect restores the old behaviour for A/B. */
++      if (access("/data/kodi/hls-reconnect", F_OK) != 0)
 +      {
 +        /* Disable reconnect-on-EOF (avoids the busy loop on CDNs that cut a
 +         * segment short), but keep reconnect-on-network-error so a transient
@@ -1620,7 +1620,7 @@ index 0a528bb20a..75f2ebcfb5 100644
 +                "CDVDDemuxFFmpeg: HLS prefetch enabled (persistent, multiple={}, "
 +                "live_start_index={}, reconnect={})",
 +                httpMultiple ? "on" : "off", liveIndex,
-+                access("/data/kodi-ps4/hls-reconnect", F_OK) == 0 ? "on" : "off");
++                access("/data/kodi/hls-reconnect", F_OK) == 0 ? "on" : "off");
 +    }
  #endif
  
@@ -1655,12 +1655,12 @@ index b97abba3e3..b54aed5247 100644
 +   * reload/fetch jitter empties it and the demuxer skips segments (PTS jump
 +   * -> visible fast-forward).  Read ahead 10 s by default so the demuxer can
 +   * keep two segments buffered.  Override with
-+   * /data/kodi-ps4/queue-time-sec (4..60). */
++   * /data/kodi/queue-time-sec (4..60). */
 +  {
 +    /* 20 s: the demuxer can read 4 segments ahead on a 5 s-segment CDN,
 +     * hiding the ~5 s per-connection RTO of the 2.4 GHz link. */
 +    int queueTenths = std::max(tenthsSeconds, 200);
-+    if (FILE* f = fopen("/data/kodi-ps4/queue-time-sec", "r"))
++    if (FILE* f = fopen("/data/kodi/queue-time-sec", "r"))
 +    {
 +      int sec = 0;
 +      if (fscanf(f, "%d", &sec) == 1 && sec >= 4 && sec <= 60)
@@ -2914,7 +2914,7 @@ index c45a280af3..345cb0b9ab 100644
 +/* -------------------------------------------------------------------------
 + * PS4 network canary
 + *
-+ * Everything in this block is gated by files under /data/kodi-ps4/ or
++ * Everything in this block is gated by files under /data/kodi/ or
 + * PS4_NET_* environment variables.  With no file/flag the only behaviour
 + * change is the extra `mss_set` fields in the existing socket-tuning log.
 + *
@@ -2979,19 +2979,19 @@ index c45a280af3..345cb0b9ab 100644
 +bool PS4NetCanaryEnabled()
 +{
 +  static const bool enabled =
-+      PS4NetFlag("PS4_NET_CANARY", "/data/kodi-ps4/net-canary");
++      PS4NetFlag("PS4_NET_CANARY", "/data/kodi/net-canary");
 +  return enabled;
 +}
 +
 +bool PS4NetTls12()
 +{
-+  static const bool enabled = PS4NetFlag("PS4_NET_TLS12", "/data/kodi-ps4/net-tls12");
++  static const bool enabled = PS4NetFlag("PS4_NET_TLS12", "/data/kodi/net-tls12");
 +  return enabled;
 +}
 +
 +bool PS4NetIpv4()
 +{
-+  static const bool enabled = PS4NetFlag("PS4_NET_IPV4", "/data/kodi-ps4/net-ipv4");
++  static const bool enabled = PS4NetFlag("PS4_NET_IPV4", "/data/kodi/net-ipv4");
 +  return enabled;
 +}
 +
@@ -3001,10 +3001,10 @@ index c45a280af3..345cb0b9ab 100644
 +   * ~83 MB and ran 24 min without a crash, while 1 MiB (actual 512 KiB)
 +   * pushed flex to ~56 MB and the next GUI string allocation failed.  The
 +   * buffers compete with the flexible pool; larger values remain an opt-in
-+   * tradeoff through /data/kodi-ps4/net-buffer-kb (64..2048 KiB). */
++   * tradeoff through /data/kodi/net-buffer-kb (64..2048 KiB). */
 +  static const int bytes = []()
 +  {
-+    int kb = PS4NetInt("PS4_NET_BUFFER_KB", "/data/kodi-ps4/net-buffer-kb", 256);
++    int kb = PS4NetInt("PS4_NET_BUFFER_KB", "/data/kodi/net-buffer-kb", 256);
 +    if (kb < 64)
 +      kb = 64;
 +    if (kb > 2048)
@@ -3083,7 +3083,7 @@ index c45a280af3..345cb0b9ab 100644
 +              "errno={}",
 +              fd, policy, policyRc, policyErr, priority, priorityRc, priorityErr);
 +
-+    if (!PS4NetFlag("PS4_NET_POLICY_PROBE", "/data/kodi-ps4/net-policy-probe"))
++    if (!PS4NetFlag("PS4_NET_POLICY_PROBE", "/data/kodi/net-policy-probe"))
 +      return;
 +
 +    /* A fresh, unconnected socket is enough for the socket-level option on
@@ -3119,9 +3119,9 @@ index c45a280af3..345cb0b9ab 100644
 +{
 +  PS4NetPolicyProbe(fd, connected);
 +
-+  static const int policy = PS4NetInt("PS4_NET_POLICY", "/data/kodi-ps4/net-policy", -1);
++  static const int policy = PS4NetInt("PS4_NET_POLICY", "/data/kodi/net-policy", -1);
 +  static const int priority =
-+      PS4NetInt("PS4_NET_PRIORITY", "/data/kodi-ps4/net-priority", -1);
++      PS4NetInt("PS4_NET_PRIORITY", "/data/kodi/net-priority", -1);
 +  static std::atomic<int> applied{0};
 +  const bool log = applied.fetch_add(1) < 8;
 +
@@ -3136,7 +3136,7 @@ index c45a280af3..345cb0b9ab 100644
 +int PS4NetStatTimeout()
 +{
 +  static const int timeout =
-+      PS4NetInt("PS4_NET_STAT_TIMEOUT", "/data/kodi-ps4/net-stat-timeout", 0);
++      PS4NetInt("PS4_NET_STAT_TIMEOUT", "/data/kodi/net-stat-timeout", 0);
 +  if (timeout <= 0)
 +    return 0;
 +  return std::min(timeout, 300);
@@ -3145,7 +3145,7 @@ index c45a280af3..345cb0b9ab 100644
 +int PS4NetConnectTimeout()
 +{
 +  static const int timeout =
-+      PS4NetInt("PS4_NET_CONNECT_TIMEOUT", "/data/kodi-ps4/net-connect-timeout", 0);
++      PS4NetInt("PS4_NET_CONNECT_TIMEOUT", "/data/kodi/net-connect-timeout", 0);
 +  if (timeout <= 0)
 +    return 0;
 +  return std::min(timeout, 300);
@@ -3154,13 +3154,13 @@ index c45a280af3..345cb0b9ab 100644
 +int PS4NetRetries()
 +{
 +  static const int retries =
-+      PS4NetInt("PS4_NET_RETRIES", "/data/kodi-ps4/net-retries", -1);
++      PS4NetInt("PS4_NET_RETRIES", "/data/kodi/net-retries", -1);
 +  return retries;
 +}
 +
 +bool PS4CaFileOnly()
 +{
-+  static const bool enabled = PS4NetFlag("PS4_CA_FILE", "/data/kodi-ps4/ca-file");
++  static const bool enabled = PS4NetFlag("PS4_CA_FILE", "/data/kodi/ca-file");
 +  return enabled;
 +}
 +
@@ -3285,7 +3285,7 @@ index c45a280af3..345cb0b9ab 100644
 +/* -------------------------------------------------------------------------
 + * PS4 TLS trace
 + *
-+ * Create /data/kodi-ps4/tls-trace (or set PS4_TLS_TRACE=1) to log the
++ * Create /data/kodi/tls-trace (or set PS4_TLS_TRACE=1) to log the
 + * OpenSSL handshake messages with monotonic timestamps.  This separates
 + * TCP connect, CA/SSL_CTX setup, ClientHello, ServerHello, certificate
 + * verification and Finished without a packet capture.
@@ -3296,7 +3296,7 @@ index c45a280af3..345cb0b9ab 100644
 +  {
 +    if (std::getenv("PS4_TLS_TRACE") != nullptr)
 +      return true;
-+    return access("/data/kodi-ps4/tls-trace", F_OK) == 0;
++    return access("/data/kodi/tls-trace", F_OK) == 0;
 +  }();
 +  return enabled;
 +}
@@ -3752,7 +3752,7 @@ index c45a280af3..345cb0b9ab 100644
 +  {
 +    if (std::getenv("PS4_CURL_TRACE") != nullptr)
 +      return true;
-+    return access("/data/kodi-ps4/curl-trace", F_OK) == 0;
++    return access("/data/kodi/curl-trace", F_OK) == 0;
 +  }();
 +  return enabled;
 +}
@@ -4272,12 +4272,12 @@ index c45a280af3..345cb0b9ab 100644
 +   * CURLOPT_SSL_CTX_FUNCTION installs the shared store.  Point it at a
 +   * one-certificate PEM so the temporary store is tiny; the callback then
 +   * replaces it with the full shared store.  no-verify is a separate A/B. */
-+  if (sharedCa && access("/data/kodi-ps4/one-ca.pem", F_OK) == 0)
++  if (sharedCa && access("/data/kodi/one-ca.pem", F_OK) == 0)
 +  {
-+    g_curlInterface.easy_setopt(h, CURLOPT_CAINFO, "/data/kodi-ps4/one-ca.pem");
++    g_curlInterface.easy_setopt(h, CURLOPT_CAINFO, "/data/kodi/one-ca.pem");
 +    CLog::Log(LOGINFO, "PS4TLS ca-file one-ca.pem");
 +  }
-+  if (access("/data/kodi-ps4/no-verify", F_OK) == 0)
++  if (access("/data/kodi/no-verify", F_OK) == 0)
 +  {
 +    g_curlInterface.easy_setopt(h, CURLOPT_SSL_VERIFYPEER, 0L);
 +    g_curlInterface.easy_setopt(h, CURLOPT_SSL_VERIFYHOST, 0L);
@@ -4602,8 +4602,8 @@ index 0bc576cfcb..159b5a91fb 100644
 +   * multi handles. The recursive mutex locks make it thread-safe across worker
 +   * threads. This eliminates the redundant ~5-10 s TLS handshake and TCP connect
 +   * when opening streams, playlists, and fetching EPG/logos.
-+   * Can be disabled with /data/kodi-ps4/no-curl-share for diagnostics. */
-+  const bool disableShare = access("/data/kodi-ps4/no-curl-share", F_OK) == 0;
++   * Can be disabled with /data/kodi/no-curl-share for diagnostics. */
++  const bool disableShare = access("/data/kodi/no-curl-share", F_OK) == 0;
 +  if (!disableShare)
 +  {
 +    m_share = curl_share_init();
@@ -4652,7 +4652,7 @@ index 0bc576cfcb..159b5a91fb 100644
 +  }
 +  else
 +  {
-+    CLog::Log(LOGINFO, "Curl: shared cache disabled (/data/kodi-ps4/no-curl-share present)");
++    CLog::Log(LOGINFO, "Curl: shared cache disabled (/data/kodi/no-curl-share present)");
 +  }
 +
    m_initialized = true;
@@ -4872,7 +4872,7 @@ index 7310d65d97..e0e849f337 100644
 +    if (value >= 16 && value <= 512)
 +      megabytes = value;
 +  }
-+  else if (FILE* file = std::fopen("/data/kodi-ps4/texture-defer-mb", "r"))
++  else if (FILE* file = std::fopen("/data/kodi/texture-defer-mb", "r"))
 +  {
 +    int value = 0;
 +    if (std::fscanf(file, "%d", &value) == 1 && value >= 16 && value <= 512)
@@ -4895,7 +4895,7 @@ index 7310d65d97..e0e849f337 100644
 +    if (value >= 0 && value <= 4096)
 +      kilobytes = value;
    }
-+  else if (FILE* file = std::fopen("/data/kodi-ps4/texture-defer-kb", "r"))
++  else if (FILE* file = std::fopen("/data/kodi/texture-defer-kb", "r"))
 +  {
 +    int value = 0;
 +    if (std::fscanf(file, "%d", &value) == 1 && value >= 0 && value <= 4096)
@@ -5907,7 +5907,7 @@ index 333d41d393..f6d7fa67a5 100644
 +
  void InitPS4NetworkStack()
  {
-+  g_nativeHttpLog = std::fopen("/data/kodi-ps4/http-native.log", "w");
++  g_nativeHttpLog = std::fopen("/data/kodi/http-native.log", "w");
 +  NativeLog("PS4HTTPNATIVE init");
 +
    const uint32_t netModule = sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_NET);
@@ -5953,9 +5953,9 @@ index 333d41d393..f6d7fa67a5 100644
    CLog::Log(LOGINFO, "PS4 network: sceNetCtlInit=0x{:08x}",
              static_cast<uint32_t>(netCtlInit));
 +
-+  if (g_ps4HttpId > 0 && access("/data/kodi-ps4/http-native-test", F_OK) == 0)
++  if (g_ps4HttpId > 0 && access("/data/kodi/http-native-test", F_OK) == 0)
 +  {
-+    const std::string url = ReadFirstLine("/data/kodi-ps4/http-native-test");
++    const std::string url = ReadFirstLine("/data/kodi/http-native-test");
 +    if (!url.empty())
 +      ProbeNativeHttp(url.c_str());
 +  }
@@ -5976,8 +5976,8 @@ index 333d41d393..f6d7fa67a5 100644
 +    if (std::atoi(env) > 0)
 +      return 1;
 +  }
-+  return (access("/data/kodi-ps4/native-http", F_OK) == 0 ||
-+          access("/data/kodi-ps4/native-https", F_OK) == 0)
++  return (access("/data/kodi/native-http", F_OK) == 0 ||
++          access("/data/kodi/native-https", F_OK) == 0)
 +             ? 1
 +             : 0;
 +}
@@ -6020,10 +6020,10 @@ index 333d41d393..f6d7fa67a5 100644
 +   * console is in diagnostic mode; do not require the operator to recreate
 +   * the canary file after every package install. */
 +  if (getenv("PS4_THREAD_CANARY") == nullptr &&
-+      access("/data/kodi-ps4/thread-canary", F_OK) != 0 &&
-+      access("/data/kodi-ps4/thread.log", F_OK) != 0)
++      access("/data/kodi/thread-canary", F_OK) != 0 &&
++      access("/data/kodi/thread.log", F_OK) != 0)
 +    return;
-+  g_threadFd = open("/data/kodi-ps4/thread.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
++  g_threadFd = open("/data/kodi/thread.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
 +  g_threadEnabled = g_threadFd >= 0;
 +  if (g_threadEnabled)
 +    ThreadCanaryLog("THREAD canary start min_stack=%zu\n", kMinThreadStackSize);
@@ -6235,7 +6235,7 @@ index 333d41d393..f6d7fa67a5 100644
 +namespace
 +{
 +
-+constexpr const char* kCrashLog = "/data/kodi-ps4/crash.log";
++constexpr const char* kCrashLog = "/data/kodi/crash.log";
 +
 +/* Opened once at install time.  A SIGSEGV handler must not depend on open()
 + * succeeding while another thread is inside the filesystem (PFS) or while the
@@ -6551,7 +6551,7 @@ index 333d41d393..f6d7fa67a5 100644
 +  {
 +    if (getenv("PS4_ALLOC_TRACE") != nullptr)
 +      return true;
-+    return access("/data/kodi-ps4/alloc-trace", F_OK) == 0;
++    return access("/data/kodi/alloc-trace", F_OK) == 0;
 +  }();
 +  if (!enabled)
 +    return;
@@ -6600,9 +6600,9 @@ index 333d41d393..f6d7fa67a5 100644
 +
 +void InstallPS4CrashHandler()
 +{
-+  /* Diagnostic switch: create /data/kodi-ps4/crash-handler over FTP (or set
++  /* Diagnostic switch: create /data/kodi/crash-handler over FTP (or set
 +   * PS4_CRASH_HANDLER=1) before launch.  Release runs stay trace-free. */
-+  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi-ps4/crash-handler", F_OK) != 0)
++  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi/crash-handler", F_OK) != 0)
 +    return;
 +
 +  /* Keep the log descriptor open before any signal can arrive. */
@@ -6636,7 +6636,7 @@ index 333d41d393..f6d7fa67a5 100644
 +extern "C" void __wrap___stack_chk_fail(void)
 +{
 +  static const char line[] = "PS4STACK canary-fail __stack_chk_fail\n";
-+  const int fd = open("/data/kodi-ps4/crash.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
++  const int fd = open("/data/kodi/crash.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
 +  if (fd >= 0)
 +  {
 +    (void)write(fd, line, sizeof(line) - 1);

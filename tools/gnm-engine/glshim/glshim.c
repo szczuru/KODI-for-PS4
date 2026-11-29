@@ -287,7 +287,7 @@ typedef struct {
 	/* Use GNM's u16 USCALED fetch for Kodi's font UVs instead of expanding
 	 * them to float on the CPU.  Opt-in until validated on the console. */
 	int native_uv;
-	/* PS4_GL_LA_RGBA8=1 or /data/kodi-ps4/la-rgba8 restores the old 4 B
+	/* PS4_GL_LA_RGBA8=1 or /data/kodi/la-rgba8 restores the old 4 B
 	 * chroma path for A/B; default is the 2 B RG8 path. */
 	int la_rgba8;
 	unsigned present_count;
@@ -358,8 +358,8 @@ void glShimTrace(const char* stage) { (void)stage; }
 #endif
 
 void glShimLog(const char* fmt, ...) {
-	static const char* kLogPath = "/data/kodi-ps4/glshim-shim.log";
-	static const char* kOldLogPath = "/data/kodi-ps4/glshim-shim.old.log";
+	static const char* kLogPath = "/data/kodi/glshim-shim.log";
+	static const char* kOldLogPath = "/data/kodi/glshim-shim.old.log";
 	static size_t log_bytes;
 	static int session_started;
 	static int header_written;
@@ -774,7 +774,7 @@ int glShimInit(unsigned width, unsigned height) {
 	 * the default because the synchronous path lets the close-animation
 	 * loop run at 300+ iterations/s and makes transitions uneven.
 	 * PS4_GL_SYNC_PRESENT=1 (or "sync" in
-	 * /data/kodi-ps4/present-mode.txt) restores the old blocking path
+	 * /data/kodi/present-mode.txt) restores the old blocking path
 	 * without rebuilding; PS4_GL_ASYNC_PRESENT is kept as an alias. */
 	g.pipeline = 1;
 	{
@@ -785,7 +785,7 @@ int glShimInit(unsigned width, unsigned height) {
 		else if (async_env && async_env[0] == '1')
 			g.pipeline = 1;
 		else {
-			FILE* f = fopen("/data/kodi-ps4/present-mode.txt", "r");
+			FILE* f = fopen("/data/kodi/present-mode.txt", "r");
 			if (f) {
 				char mode[32] = {0};
 				if (fgets(mode, sizeof(mode), f)) {
@@ -801,7 +801,7 @@ int glShimInit(unsigned width, unsigned height) {
 	g.native_uv = getenv("PS4_GL_NATIVE_UV") != NULL;
 	g.la_rgba8 = getenv("PS4_GL_LA_RGBA8") != NULL;
 	if (!g.la_rgba8) {
-		FILE* f = fopen("/data/kodi-ps4/la-rgba8", "r");
+		FILE* f = fopen("/data/kodi/la-rgba8", "r");
 		if (f) {
 			g.la_rgba8 = 1;
 			fclose(f);
@@ -814,7 +814,7 @@ int glShimInit(unsigned width, unsigned height) {
 			g.vblank_lock = 1;
 		else
 		{
-			FILE* f = fopen("/data/kodi-ps4/present-vblank-lock", "r");
+			FILE* f = fopen("/data/kodi/present-vblank-lock", "r");
 			if (f)
 			{
 				char mode[16] = {0};
@@ -1364,7 +1364,7 @@ void glShimPresent(void) {
 		     g.mem.mblocks.numelements);
 		if (g_cpu_stats < 0)
 			g_cpu_stats = (getenv("PS4_GL_CPU_STATS") != NULL ||
-				       access("/data/kodi-ps4/glshim-cpu-stats", F_OK) == 0);
+				       access("/data/kodi/glshim-cpu-stats", F_OK) == 0);
 		if (g_cpu_stats && ++g_cpu_stats_windows >= 5) {
 			g_cpu_stats_windows = 0;
 			cpu_log_cores();
@@ -1980,7 +1980,7 @@ static void dump_font_atlas(const ShimTexture* t, const char* label, int x, int 
 	if (!t || !t->pixels || g_font_dump_count >= 10)
 		return;
 	char path[64];
-	snprintf(path, sizeof(path), "/data/kodi-ps4/font-atlas-%d.raw", g_font_dump_count);
+	snprintf(path, sizeof(path), "/data/kodi/font-atlas-%d.raw", g_font_dump_count);
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	if (fd >= 0) {
 		(void)write(fd, t->pixels, t->bytes);
@@ -2997,7 +2997,7 @@ static int yuv_debug_mode(void) {
 	static int mode = -1;
 	if (mode < 0) {
 		mode = 0;
-		FILE* f = fopen("/data/kodi-ps4/ps4-yuv-debug", "r");
+		FILE* f = fopen("/data/kodi/ps4-yuv-debug", "r");
 		if (f) {
 			char s[16] = {0};
 			if (fgets(s, sizeof(s), f)) {
@@ -3020,7 +3020,7 @@ static int yuv_debug_mode(void) {
  * slot the compiled SRT actually reads for U/V.  Read on every draw so
  * the file can be changed over FTP while the video is playing. */
 static int yuv_bind_mode(void) {
-	FILE* f = fopen("/data/kodi-ps4/ps4-yuv-bind", "r");
+	FILE* f = fopen("/data/kodi/ps4-yuv-bind", "r");
 	if (!f)
 		return 0;
 	char s[16] = {0};
@@ -3038,7 +3038,7 @@ static int yuvmat_transpose_enabled(void) {
 		 * matrices prove it).  Transposing m_yuvmat was an experiment and
 		 * produced ochre/white video; default to the original copy. */
 		enabled = 0;
-		FILE* f = fopen("/data/kodi-ps4/ps4-yuvmat-transpose", "r");
+		FILE* f = fopen("/data/kodi/ps4-yuvmat-transpose", "r");
 		if (f) {
 			int v = 1;
 			if (fscanf(f, "%d", &v) == 1)
@@ -3056,7 +3056,7 @@ void glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose,
 	if (!d)
 		return;
 
-	/* Optional diagnostic: /data/kodi-ps4/ps4-yuvmat-transpose = 1
+	/* Optional diagnostic: /data/kodi/ps4-yuvmat-transpose = 1
 	 * transposes m_yuvmat.  Default is 0 because PSSL already matches
 	 * Kodi's column-major layout; transposing it gives ochre/white. */
 	ShimProgram* p = program_by_id(g.program);
@@ -3599,7 +3599,7 @@ static int draw_common(GLenum mode, GLint first, GLsizei count, GLenum type,
 
 	/* Debug translator for the video canvas only: override m_yuvmat so the
 	 * Y/U/V planes can be inspected independently.  Controlled by
-	 * /data/kodi-ps4/ps4-yuv-debug: y, u, v, s (swap U/V), c (U=R,V=G,Y=B). */
+	 * /data/kodi/ps4-yuv-debug: y, u, v, s (swap U/V), c (U=R,V=G,Y=B). */
 	const int yuvdbg = p->has_yuvmat ? yuv_debug_mode() : 0;
 	if (yuvdbg) {
 		uint8_t* base = p->yuvmat_stage ? psu : vsu;
