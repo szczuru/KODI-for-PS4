@@ -3,6 +3,9 @@
 set(CMAKE_SYSTEM_NAME Orbis)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(CMAKE_SYSTEM_VERSION 9)
+# Bootstrap checks run before the target SSL/LZMA libraries exist. The
+# executable's final link still validates all PS4 libraries and imports.
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 if(NOT DEFINED PS4SDK)
   if(DEFINED ENV{PS4SDK})
