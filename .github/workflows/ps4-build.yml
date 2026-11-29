@@ -1,0 +1,93 @@
+name: PS4 development package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'codex/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ps4-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kodi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      JOBS: '2'
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang-18 lld-18 llvm-18 cmake ninja-build \
+            build-essential ccache curl git pkg-config glslc libpcre2-dev \
+            libgif-dev libpng-dev libjpeg-dev liblzo2-dev libssl-dev zlib1g-dev \
+            autoconf automake libtool libtool-bin meson nasm bison flex gperf \
+            gettext unzip xz-utils
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+          curl -fL --retry 3 -o /tmp/libssl1.1.deb \
+            http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
+          sudo dpkg -i /tmp/libssl1.1.deb
+      - name: Restore build dependencies
+        id: dependencies
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/ps4sdk
+            ~/kodi-build-deps
+            ~/kodi-deps-ps4
+            ~/.cache/ccache
+          key: ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-${{ github.run_id }}
+          restore-keys: |
+            ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-
+      - name: Build upstream development series
+        run: |
+          set -o pipefail
+          git config --global user.name 'Kodi PS4 CI'
+          git config --global user.email 'kodi-ps4-ci@users.noreply.github.com'
+          export DEPS_PS4="$HOME/kodi-deps-ps4"
+          export OPENGNM_PATH="$HOME/kodi-build-deps/opengnm"
+          export FREEGNM_PATH="$HOME/kodi-build-deps/freegnm"
+          export SWIG_PREFIX="$HOME/kodi-build-deps/swig-install"
+          export HOST_PYTHON="$(command -v python3)"
+          ccache --max-size=3G
+          bash ./build.sh --all --diag --bootstrap --no-upstream-check 2>&1 | tee build-actions.log
+          grep -q '^ENABLE_PYTHON:BOOL=ON$' build/kodi-ps4/CMakeCache.txt
+          test -f "$DEPS_PS4/lib/libpython3.14.a"
+      - name: Save build dependencies
+        if: always() && steps.dependencies.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/ps4sdk
+            ~/kodi-build-deps
+            ~/kodi-deps-ps4
+            ~/.cache/ccache
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kodi-ps4-pkg
+          path: dist/kodi-ps4-*.pkg
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kodi-ps4-build-diagnostics
+          path: |
+            build-actions.log
+            build/kodi-core.elf
+            build/kodi-core.oelf
+            build/kodi-ps4/CMakeCache.txt
+            build/kodi-ps4/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: warn
+          retention-days: 14
