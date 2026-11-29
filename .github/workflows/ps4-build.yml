@@ -47,10 +47,23 @@ jobs:
             ~/ps4sdk
             ~/kodi-build-deps
             ~/kodi-deps-ps4
-            ~/.cache/ccache
           key: ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-${{ github.run_id }}
           restore-keys: |
             ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-
+      - name: Restore compiled objects
+        id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ccache
+          key: ps4-objects-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: ps4-objects-v1-${{ runner.os }}-
+      - name: Restore shader binaries
+        id: shaders
+        uses: actions/cache/restore@v4
+        with:
+          path: build/shaderbin
+          key: ps4-shaders-v1-${{ runner.os }}-${{ hashFiles('scripts/*shader*.py', 'tools/patches/psbc-kodi-ps4.patch') }}-${{ github.run_id }}
+          restore-keys: ps4-shaders-v1-${{ runner.os }}-${{ hashFiles('scripts/*shader*.py', 'tools/patches/psbc-kodi-ps4.patch') }}-
       - name: Build upstream development series
         run: |
           set -o pipefail
@@ -80,8 +93,19 @@ jobs:
             ~/ps4sdk
             ~/kodi-build-deps
             ~/kodi-deps-ps4
-            ~/.cache/ccache
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
+      - name: Save compiled objects
+        if: always() && steps.objects.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
+      - name: Save shader binaries
+        if: always() && steps.shaders.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: build/shaderbin
+          key: ${{ steps.shaders.outputs.cache-primary-key }}
       - name: Collect dependency diagnostics
         if: always()
         run: |
