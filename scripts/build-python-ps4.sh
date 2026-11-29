@@ -15,6 +15,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PS4SDK="${PS4SDK:-${OO_PS4_TOOLCHAIN:-/opt/ps4/sdk}}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEPS_PS4="${DEPS_PS4:-/tmp/kodi-deps-ps4}"
+STAGE_SDK="${PS4_INCLUDE_COPY:-${HOME}/kodi-build-deps/ps4sdk-include-copy}"
 VERSION="${PYTHON_VERSION:-3.14.6}"
 SRC="${PYTHON_PS4_SRC:-/tmp/python-ps4/Python-${VERSION}}"
 BUILD="${PYTHON_PS4_BUILD:-/tmp/python-ps4/build-${VERSION}}"
@@ -76,7 +77,7 @@ WCHAR_RENAMES="-Dwcslen=_Py_ps4_wcslen -Dwmemcpy=_Py_ps4_wmemcpy \
 -Dwmemcmp=_Py_ps4_wmemcmp -Dwmemchr=_Py_ps4_wmemchr"
 CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -fshort-wchar -funwind-tables \
 -nostdinc -isysroot $PS4SDK -isystem $PS4SDK/include \
--isystem $PS4SDK/include/c++/v1 -isystem /tmp/ps4sdk-include-copy \
+-isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK \
 -isystem $CLANG_RES/include -I$DEPS_PS4/include -D__ORBIS__ -D_BSD_SOURCE \
 -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L $WCHAR_RENAMES"
 LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \

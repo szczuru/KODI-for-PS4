@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 KODI_BUILD_DIR="${KODI_BUILD_DIR:-${HOME}/kodi-build-ps4}"
-DEPS="${KODI_DEPS:-/tmp/kodi-deps-ps4}"
+DEPS="${KODI_DEPS:-${DEPS_PS4:-${HOME}/kodi-deps-ps4}}"
 SRC="${PVR_IPTV_SRC:-/tmp/pvr.iptvsimple}"
 BUILD="${PVR_IPTV_BUILD:-/tmp/pvr.iptvsimple-build}"
 STATIC_BUILD="${PVR_IPTV_STATIC_BUILD:-/tmp/pvr.iptvsimple-static}"

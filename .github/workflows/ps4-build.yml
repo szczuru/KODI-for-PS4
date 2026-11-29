@@ -79,7 +79,7 @@ jobs:
         if: always()
         run: |
           mkdir -p build/dependency-diagnostics
-          for directory in /tmp/*-ps4-build; do
+          for directory in /tmp/*-ps4-build /tmp/python-ps4/build-* /tmp/kodi-ps4/swig-build; do
             [ -d "$directory" ] || continue
             find "$directory" -maxdepth 5 -type f \
               \( -name '*.log' -o -name 'CMakeConfigureLog.yaml' \) \
