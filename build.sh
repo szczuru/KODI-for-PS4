@@ -372,15 +372,15 @@ fi
 # black.  Regenerate only when the current sources do not match.
 SHADER_SRC_DIR="${KODI_SRC_DIR:-$ROOT_DIR/src/kodi}/system/shaders/GLES/2.0"
 SHADERBIN_DIR="$ROOT_DIR/build/shaderbin"
-if ! "$ROOT_DIR/scripts/check-shader-bins.py" \
+if ! python3 "$ROOT_DIR/scripts/check-shader-bins.py" \
     --shaders-dir "$SHADER_SRC_DIR" --out "$SHADERBIN_DIR"; then
   log "regenerating shader blobs for the current GLES sources"
   [[ -x "$PSBC_BIN" ]] || die "psbc not found at $PSBC_BIN; run ./build.sh --bootstrap or --all"
-  "$ROOT_DIR/scripts/gen-shader-bins.py" --shaders-dir "$SHADER_SRC_DIR" \
+  python3 "$ROOT_DIR/scripts/gen-shader-bins.py" --shaders-dir "$SHADER_SRC_DIR" \
     --psbc "$PSBC_BIN" --out "$SHADERBIN_DIR"
-  "$ROOT_DIR/scripts/gen-video-shader-bins.py" --shaders-dir "$SHADER_SRC_DIR" \
+  python3 "$ROOT_DIR/scripts/gen-video-shader-bins.py" --shaders-dir "$SHADER_SRC_DIR" \
     --psbc "$PSBC_BIN" --out "$SHADERBIN_DIR"
-  "$ROOT_DIR/scripts/check-shader-bins.py" \
+  python3 "$ROOT_DIR/scripts/check-shader-bins.py" \
     --shaders-dir "$SHADER_SRC_DIR" --out "$SHADERBIN_DIR" ||
     die "shader blob generation did not produce a complete set"
 fi
