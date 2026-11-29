@@ -217,6 +217,7 @@ fi
 if [[ $FORCE -eq 1 || ! -d "$STAGE_SDK/GLES2" ]]; then
   log "staging PS4 SDK headers -> $STAGE_SDK"
   rm -rf "$STAGE_SDK"
+  mkdir -p "$(dirname "$STAGE_SDK")"
   cp -a "$PS4SDK/include" "$STAGE_SDK"
 else
   ok "PS4 SDK headers staged ($STAGE_SDK)"

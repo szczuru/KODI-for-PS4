@@ -31,6 +31,7 @@ jobs:
           sudo apt-get install -y -qq clang-18 lld-18 llvm-18 cmake ninja-build \
             build-essential ccache curl git pkg-config glslc libpcre2-dev \
             libgif-dev libpng-dev libjpeg-dev liblzo2-dev libssl-dev zlib1g-dev \
+            libgles-dev libegl-dev libfontconfig1-dev \
             autoconf automake libtool libtool-bin meson nasm bison flex gperf \
             gettext unzip xz-utils
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
