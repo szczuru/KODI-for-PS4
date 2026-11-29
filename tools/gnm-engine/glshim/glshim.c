@@ -20,6 +20,7 @@
 #include <string.h>
 #include <time.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #if defined(__SSSE3__)
 #include <tmmintrin.h>
@@ -380,6 +381,8 @@ void glShimLog(const char* fmt, ...) {
 	 * file instead of per process. */
 	if (!session_started) {
 		session_started = 1;
+		/* This logger also runs before Kodi creates the profile on first boot. */
+		(void)mkdir("/data/kodi", 0777);
 		if (log_fd >= 0) {
 			close(log_fd);
 			log_fd = -1;
