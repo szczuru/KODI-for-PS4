@@ -74,6 +74,13 @@ jobs:
             ~/kodi-deps-ps4
             ~/.cache/ccache
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
+      - name: Collect dependency diagnostics
+        if: always()
+        run: |
+          mkdir -p build/dependency-diagnostics
+          find /tmp -maxdepth 6 -type f -path '/tmp/*-ps4-build/*' \
+            \( -name '*.log' -o -name 'CMakeConfigureLog.yaml' \) \
+            -exec cp --parents '{}' build/dependency-diagnostics/ \;
       - uses: actions/upload-artifact@v4
         with:
           name: kodi-ps4-pkg
@@ -90,5 +97,6 @@ jobs:
             build/kodi-core.oelf
             build/kodi-ps4/CMakeCache.txt
             build/kodi-ps4/CMakeFiles/CMakeConfigureLog.yaml
+            build/dependency-diagnostics/
           if-no-files-found: warn
           retention-days: 14

@@ -3,9 +3,6 @@
 set(CMAKE_SYSTEM_NAME Orbis)
 set(CMAKE_SYSTEM_PROCESSOR x86_64)
 set(CMAKE_SYSTEM_VERSION 9)
-# Bootstrap checks run before the target SSL/LZMA libraries exist. The
-# executable's final link still validates all PS4 libraries and imports.
-set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 
 if(NOT DEFINED PS4SDK)
   if(DEFINED ENV{PS4SDK})
@@ -112,11 +109,19 @@ set(OPENGNM_LIB "${OPENGNM_PATH}/libopengnm.a")
 if(EXISTS "${GLSHIM_LIB}" AND EXISTS "${OPENGNM_LIB}")
   link_libraries(${GLSHIM_LIB} ${OPENGNM_LIB} SceGnmDriver SceVideoOut SceAudioOut ScePad
                  SceUserService SceSysmodule SceSystemService SceShellCoreUtil SceRtc SceNet
-                 SceNetCtl SceHttp SceSsl SceAppContent SceLncUtil lzma ssl crypto)
+                 SceNetCtl SceHttp SceSsl SceAppContent SceLncUtil)
 else()
   link_libraries(SceAudioOut ScePad SceUserService SceSysmodule SceSystemService SceShellCoreUtil
-                 SceRtc SceNet SceNetCtl SceHttp SceSsl SceAppContent SceLncUtil lzma ssl crypto)
+                 SceRtc SceNet SceNetCtl SceHttp SceSsl SceAppContent SceLncUtil)
 endif()
+
+# These libraries are built by the bootstrap itself. Do not make earlier
+# compiler/header checks fail by linking archives that do not exist yet.
+foreach(PS4_DEPENDENCY lzma ssl crypto)
+  if(EXISTS "${DEPS_PS4}/lib/lib${PS4_DEPENDENCY}.a")
+    link_libraries("${DEPS_PS4}/lib/lib${PS4_DEPENDENCY}.a")
+  endif()
+endforeach()
 
 # PS4 libc provides iconv in libc.a; skip CMake's link test which
 # fails under -nostdlib + link.x.
