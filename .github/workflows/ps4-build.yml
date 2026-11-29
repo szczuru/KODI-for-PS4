@@ -38,6 +38,7 @@ jobs:
           curl -fL --retry 3 -o /tmp/libssl1.1.deb \
             http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
           sudo dpkg -i /tmp/libssl1.1.deb
+          python3 -m pip install Mako==1.3.10
       - name: Restore build dependencies
         id: dependencies
         uses: actions/cache/restore@v4
@@ -78,9 +79,12 @@ jobs:
         if: always()
         run: |
           mkdir -p build/dependency-diagnostics
-          find /tmp -maxdepth 6 -type f -path '/tmp/*-ps4-build/*' \
-            \( -name '*.log' -o -name 'CMakeConfigureLog.yaml' \) \
-            -exec cp --parents '{}' build/dependency-diagnostics/ \;
+          for directory in /tmp/*-ps4-build; do
+            [ -d "$directory" ] || continue
+            find "$directory" -maxdepth 5 -type f \
+              \( -name '*.log' -o -name 'CMakeConfigureLog.yaml' \) \
+              -exec cp --parents '{}' build/dependency-diagnostics/ \;
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: kodi-ps4-pkg
