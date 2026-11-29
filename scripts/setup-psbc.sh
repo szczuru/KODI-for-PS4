@@ -80,7 +80,11 @@ sed -i \
   config.mak
 
 log "building psbc"
-make -j"${JOBS:-$(nproc)}"
+# A failed generator can leave an empty header in a restored build cache.
+if [[ -f src/amd/compiler/aco_builder.h && ! -s src/amd/compiler/aco_builder.h ]]; then
+  rm src/amd/compiler/aco_builder.h
+fi
+make --eval='.DELETE_ON_ERROR:' -j"${JOBS:-$(nproc)}"
 
 [[ -x "$BASE/psbc/psbc" ]] || die "psbc was not produced"
 log "ready: $BASE/psbc/psbc"
