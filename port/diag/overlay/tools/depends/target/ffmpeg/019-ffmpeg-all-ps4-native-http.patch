@@ -8,10 +8,11 @@ available when the /data/kodi/native-http toggle is absent.
 ---
 --- a/libavformat/avio.c
 +++ b/libavformat/avio.c
-@@ -33,6 +33,11 @@
+@@ -32,6 +32,12 @@
+ #include "network.h"
  #endif
  #include "url.h"
- 
++
 +#if defined(__ORBIS__)
 +extern const URLProtocol ff_ps4http_protocol;
 +extern const URLProtocol ff_ps4https_protocol;
@@ -20,10 +21,11 @@ available when the /data/kodi/native-http toggle is absent.
  
  #define IO_BUFFER_SIZE 32768
  
-@@ -325,6 +330,15 @@
+@@ -323,6 +329,16 @@
+     else
          av_strlcpy(proto_str, filename,
                     FFMIN(proto_len + 1, sizeof(proto_str)));
- 
++
 +#if defined(__ORBIS__)
 +    if (PS4NativeHttpsEnabled())
 +    {
