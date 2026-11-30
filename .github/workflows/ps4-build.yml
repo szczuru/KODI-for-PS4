@@ -17,7 +17,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      JOBS: '2'
       CMAKE_C_COMPILER_LAUNCHER: ccache
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
@@ -29,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq clang-18 lld-18 llvm-18 cmake ninja-build \
-            build-essential ccache curl git pkg-config glslc libpcre2-dev \
+            build-essential ccache curl git pkg-config glslc glslang-tools libpcre2-dev \
             libgif-dev libpng-dev libjpeg-dev liblzo2-dev libssl-dev zlib1g-dev \
             libgles-dev libegl-dev libfontconfig1-dev \
             autoconf automake libtool libtool-bin meson nasm bison flex gperf \
@@ -39,6 +38,7 @@ jobs:
             http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
           sudo dpkg -i /tmp/libssl1.1.deb
           python3 -m pip install Mako==1.3.10
+          glslangValidator --version
       - name: Restore build dependencies
         id: dependencies
         uses: actions/cache/restore@v4
@@ -74,6 +74,7 @@ jobs:
           export FREEGNM_PATH="$HOME/kodi-build-deps/freegnm"
           export SWIG_PREFIX="$HOME/kodi-build-deps/swig-install"
           export HOST_PYTHON="$(command -v python3)"
+          export JOBS="$(nproc)"
           ccache --max-size=3G
           bash ./build.sh --all --diag --bootstrap --no-upstream-check 2>&1 | tee build-actions.log
           grep -q '^ENABLE_PYTHON:BOOL=ON$' build/kodi-ps4/CMakeCache.txt
