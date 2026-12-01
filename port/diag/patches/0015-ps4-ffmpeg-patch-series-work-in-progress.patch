@@ -10,3 +10,46 @@
  list(APPEND sourceplugin_patch COMMAND patch -p1 -i <SOURCE_DIR>/016-ffmpeg-all-tls-mbedtls-ca-env.patch)
  list(APPEND sourceplugin_patch COMMAND patch -p1 -i <SOURCE_DIR>/017-ffmpeg-all-ps4-videodec2.patch)
  list(APPEND sourceplugin_patch COMMAND patch -p1 -i <SOURCE_DIR>/018-ffmpeg-all-ps4-tls-session-resume.patch)
+--- a/cmake/modules/FindFFMPEG.cmake
++++ b/cmake/modules/FindFFMPEG.cmake
+@@ -201,37 +201,13 @@
+                    ${CROSS_ARGS}
+                    ${FFMPEG_OPTIONS}
+                    -DPKG_CONFIG_PATH=${CMAKE_BINARY_DIR}/${CORE_BUILD_DIR}/lib/pkgconfig)
++    file(GLOB FFMPEG_PATCH_FILES "${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/*.patch")
+     set(PATCH_COMMAND ${CMAKE_COMMAND} -E copy
+                       ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/CMakeLists.txt
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/002-ffmpeg-libavutil-common-h-cpp11-constant-macros.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/008-ffmpeg-all-pgssubdec-use-caller-colorspace.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/009-ffmpeg-all-ps4-socket-cloexec-retry.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/010-ffmpeg-all-ps4-getaddrinfo-retry.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/011-ffmpeg-all-ps4-tcp-tuning.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/012-ffmpeg-all-ps4-dns-retry-ipv4.patch
+-                      <SOURCE_DIR>
+-                      COMMAND ${CMAKE_COMMAND} -E copy
+-                      ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/014-ffmpeg-all-ps4-tls-groups.patch
+-                      <SOURCE_DIR>
+-    )
++                      ${FFMPEG_PATCH_FILES}
++                      <SOURCE_DIR>)
+ 
+     if(NOT DISABLE_FFMPEG_SOURCE_PLUGINS)
+-      list(APPEND PATCH_COMMAND COMMAND ${CMAKE_COMMAND} -E copy
+-                                ${CMAKE_SOURCE_DIR}/tools/depends/target/ffmpeg/001-ffmpeg-all-libpostproc-plugin.patch
+-                                <SOURCE_DIR>)
+-
+       set(postproc_pkg_config_search "postproc=`PKG_CONFIG_PATH=${DEPENDS_PATH}/lib/pkgconfig ${PKG_CONFIG_EXECUTABLE} --libs --static libpostproc`")
+     endif()
+ 
