@@ -1164,7 +1164,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +};
 --- /dev/null
 +++ b/libavcodec/videodec2dec.h
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,269 @@
 +/*
 + * PS4 Videodec2 (libSceVideodec2) type definitions.
 + *

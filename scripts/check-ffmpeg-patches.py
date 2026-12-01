@@ -11,6 +11,36 @@ import tempfile
 import urllib.request
 
 
+def validate_hunk_lengths(filename, patch):
+    # GNU patch and git apply can silently ignore surplus added lines after a
+    # hunk. That previously dropped the closing #endif of videodec2dec.h.
+    expected = None
+    actual = [0, 0]
+    start = 0
+    lines = patch.decode().splitlines() + [""]
+    for index, line in enumerate(lines):
+        header = re.match(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@", line)
+        file_header = (line.startswith("--- ") and index + 1 < len(lines)
+                       and lines[index + 1].startswith("+++ "))
+        boundary = (header or file_header or line == "-- " or not line
+                    or line[0] not in " +-\\")
+        if boundary:
+            if expected is not None and actual != expected:
+                raise SystemExit(
+                    f"{filename}:{start}: hunk declares {expected} old/new lines, "
+                    f"but contains {actual}"
+                )
+            expected = None
+        if header:
+            expected = [int(value) if value is not None else 1
+                        for value in header.groups()]
+            actual = [0, 0]
+            start = index + 1
+        elif expected is not None:
+            actual[0] += line.startswith((" ", "-"))
+            actual[1] += line.startswith((" ", "+"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kodi-dir", type=Path, required=True)
@@ -39,7 +69,8 @@ def main():
         raise SystemExit("No FFmpeg patches found in CMakeLists.txt")
     patches = [(name, (depends / name).read_bytes()) for name in names]
     paths = set()
-    for _, patch in patches:
+    for filename, patch in patches:
+        validate_hunk_lengths(filename, patch)
         paths.update(f"{name}/{path}" for path in re.findall(
             r"^(?:--- a/|\+\+\+ b/)([^\r\n\t ]+)", patch.decode(), re.M
         ))
