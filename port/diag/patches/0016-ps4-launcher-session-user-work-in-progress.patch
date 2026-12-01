@@ -1,0 +1,34 @@
+--- a/xbmc/platform/ps4/PS4Launcher.cpp
++++ b/xbmc/platform/ps4/PS4Launcher.cpp
+@@ -14,6 +14,7 @@
+ 
+ #if defined(__ORBIS__)
+ #include <orbis/SystemService.h>
++#include <orbis/UserService.h>
+ #include <orbis/_types/sys_service.h>
+ #endif
+ 
+@@ -38,9 +39,22 @@
+     }
+   }
+ 
++  // Use the active session, falling back to the user who started Kodi.
++  // UserService is initialized by the PS4 input provider during startup.
++  int32_t userId = -1;
++  int32_t userRc = sceUserServiceGetForegroundUser(&userId);
++  if (userRc < 0 || userId < 0)
++    userRc = sceUserServiceGetInitialUser(&userId);
++  if (userRc < 0 || userId < 0)
++  {
++    CLog::Log(LOGERROR, "PS4 launch: cannot resolve user rc=0x{:08x} user={}",
++              static_cast<uint32_t>(userRc), userId);
++    return false;
++  }
++
+   LncAppParam param = {};
+   param.size = sizeof(param);
+-  param.user_id = 0;
++  param.user_id = static_cast<uint32_t>(userId);
+   param.app_opt = 0;
+   param.crash_report = 0;
+   param.LaunchAppCheck_flag = LaunchApp_None;
