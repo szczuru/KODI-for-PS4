@@ -1,0 +1,23 @@
+--- a/cmake/modules/FindFFMPEG.cmake
++++ b/cmake/modules/FindFFMPEG.cmake
+@@ -169,6 +169,12 @@
+     endif()
+ 
+     set(LINKER_FLAGS ${CMAKE_EXE_LINKER_FLAGS})
++    if(CORE_PLATFORM_NAME_LC STREQUAL "ps4")
++      # FFmpeg runs its link probes separately from compilation. Select the
++      # PS4 driver target and sysroot before probing system libraries.
++      string(PREPEND LINKER_FLAGS "--target=${CMAKE_C_COMPILER_TARGET} --sysroot=${PS4SDK} ")
++      set(ffmpeg_wrapper_env "set -e\n  export PKG_CONFIG_LIBDIR='${DEPENDS_PATH}/lib/pkgconfig:${DEPS_PS4}/lib/pkgconfig'")
++    endif()
+     list(APPEND LINKER_FLAGS ${SYSTEM_LDFLAGS})
+ 
+     # Some list shenanigans not being passed through without stringify/listify
+@@ -224,6 +230,7 @@
+ 
+     file(WRITE ${CMAKE_BINARY_DIR}/${CORE_BUILD_DIR}/ffmpeg/ffmpeg-link-wrapper
+   "#!${BASH_COMMAND}
++  ${ffmpeg_wrapper_env}
+   if [[ $@ == *${APP_NAME_LC}.bin* || $@ == *${APP_NAME_LC}${APP_BINARY_SUFFIX}* || $@ == *${APP_NAME_LC}.so* || $@ == *${APP_NAME_LC}-test* || $@ == *MacOS/Kodi* || $@ == *${APP_NAME}.app/${APP_NAME}* ]]
+   then
+     avcodec=`PKG_CONFIG_PATH=${DEPENDS_PATH}/lib/pkgconfig ${PKG_CONFIG_EXECUTABLE} --libs --static libavcodec`
