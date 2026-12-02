@@ -1,0 +1,111 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -262,7 +262,7 @@
+ 
+ # Required dependencies. Keep in alphabetical order please
+ set(required_deps ASS>=0.15.0
+-                  # CrossGUID disabled staging
++                  CrossGUID
+                   Curl
+                   # Exiv2 disabled for PS4 staging
+                   FFMPEG
+--- a/cmake/modules/FindCrossGUID.cmake
++++ b/cmake/modules/FindCrossGUID.cmake
+@@ -22,7 +22,8 @@
+ 
+     set(patches "${CMAKE_SOURCE_DIR}/tools/depends/target/crossguid/001-fix-unused-function.patch"
+                 "${CMAKE_SOURCE_DIR}/tools/depends/target/crossguid/002-disable-Wall-error.patch"
+-                "${CMAKE_SOURCE_DIR}/tools/depends/target/crossguid/003-add-cstdint-include.patch")
++                "${CMAKE_SOURCE_DIR}/tools/depends/target/crossguid/003-add-cstdint-include.patch"
++                "${CMAKE_SOURCE_DIR}/tools/depends/target/crossguid/004-ps4-uuid.patch")
+ 
+     generate_patchcommand("${patches}")
+     unset(patches)
+@@ -76,7 +77,7 @@
+       add_dependencies(${APP_NAME_LC}::${CMAKE_FIND_PACKAGE_NAME} ${${${CMAKE_FIND_PACKAGE_NAME}_MODULE}_BUILD_NAME})
+     endif()
+ 
+-    if(UNIX AND NOT (APPLE OR ANDROID))
++    if(UNIX AND NOT (APPLE OR ANDROID OR PS4))
+       # Suppress mismatch warning, see https://cmake.org/cmake/help/latest/module/FindPackageHandleStandardArgs.html
+       set(FPHSA_NAME_MISMATCHED 1)
+       find_package(UUID REQUIRED ${SEARCH_QUIET})
+--- /dev/null
++++ b/tools/depends/target/crossguid/004-ps4-uuid.patch
+@@ -0,0 +1,61 @@
++--- a/CMakeLists.txt
+++++ b/CMakeLists.txt
++@@ -29,5 +29,7 @@ elseif(ANDROID)
++     # GUID_ANDROID is used in the headers, so make PUBLIC
++     target_compile_definitions(crossguid PUBLIC GUID_ANDROID)
+++elseif(PS4)
+++    target_compile_definitions(crossguid PRIVATE GUID_PS4)
++ else()
++     find_package(Libuuid REQUIRED)
++     if (NOT LIBUUID_FOUND)
++--- a/src/guid.cpp
+++++ b/src/guid.cpp
++@@ -26,9 +26,15 @@
++ #include "crossguid/guid.hpp"
++ 
++ #ifdef GUID_LIBUUID
++ #include <uuid/uuid.h>
++ #endif
+++
+++#ifdef GUID_PS4
+++#include <cerrno>
+++#include <fcntl.h>
+++#include <unistd.h>
+++#endif
++ 
++ #ifdef GUID_CFUUID
++ #include <CoreFoundation/CFUUID.h>
++ #endif
++@@ -279,5 +279,32 @@
++ }
++ #endif
++ 
+++#ifdef GUID_PS4
+++Guid newGuid()
+++{
+++	std::array<unsigned char, 16> data;
+++	int fd = open("/dev/urandom", O_RDONLY);
+++	if (fd < 0)
+++		throw std::runtime_error("Unable to open /dev/urandom for GUID generation");
+++	size_t offset = 0;
+++	while (offset < data.size())
+++	{
+++		ssize_t count = read(fd, data.data() + offset, data.size() - offset);
+++		if (count < 0 && errno == EINTR)
+++			continue;
+++		if (count <= 0)
+++		{
+++			close(fd);
+++			throw std::runtime_error("Unable to read /dev/urandom for GUID generation");
+++		}
+++		offset += static_cast<size_t>(count);
+++	}
+++	close(fd);
+++	data[6] = static_cast<unsigned char>((data[6] & 0x0f) | 0x40);
+++	data[8] = static_cast<unsigned char>((data[8] & 0x3f) | 0x80);
+++	return Guid{std::move(data)};
+++}
+++#endif
+++
++ // this is the mac and ios version
++ #ifdef GUID_CFUUID
+--- a/xbmc/utils/StringUtils.cpp
++++ b/xbmc/utils/StringUtils.cpp
+@@ -18,8 +18,11 @@
+ 
+ #include <charconv>
+ #include <iterator>
+-#define HAVE_NEW_CROSSGUID
++#ifdef HAVE_NEW_CROSSGUID
+ #include <crossguid/guid.hpp>
++#else
++#include <guid.h>
++#endif
+ 
+ #if defined(TARGET_ANDROID)
+ #include <androidjni/JNIThreading.h>
