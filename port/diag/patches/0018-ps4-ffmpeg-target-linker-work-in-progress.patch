@@ -1,23 +1,38 @@
 --- a/cmake/modules/FindFFMPEG.cmake
 +++ b/cmake/modules/FindFFMPEG.cmake
-@@ -169,6 +169,12 @@
+@@ -188,6 +188,8 @@
+                    -DCORE_SYSTEM_NAME=${CORE_SYSTEM_NAME}
+                    -DCORE_PLATFORM_NAME=${CORE_PLATFORM_NAME_LC}
+                    -DDEPS_PS4=${DEPS_PS4}
++                   -DPS4_FFMPEG_TRIPLE=${CMAKE_C_COMPILER_TARGET}
++                   -DPS4_FFMPEG_SYSROOT=${PS4SDK}
+                    -DCPU=${CPU}
+                    -DENABLE_NEON=${ENABLE_NEON}
+                    -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+@@ -222,8 +224,12 @@
+       set(xcode_linker ${CMAKE_CXX_COMPILER})
      endif()
  
-     set(LINKER_FLAGS ${CMAKE_EXE_LINKER_FLAGS})
-+    if(CORE_PLATFORM_NAME_LC STREQUAL "ps4")
-+      # FFmpeg runs its link probes separately from compilation. Select the
-+      # PS4 driver target and sysroot before probing system libraries.
-+      string(PREPEND LINKER_FLAGS "--target=${CMAKE_C_COMPILER_TARGET} --sysroot=${PS4SDK} ")
++    if("ps4" IN_LIST CORE_PLATFORM_NAME_LC)
 +      set(ffmpeg_wrapper_env "set -e\n  export PKG_CONFIG_LIBDIR='${DEPENDS_PATH}/lib/pkgconfig:${DEPS_PS4}/lib/pkgconfig'")
 +    endif()
-     list(APPEND LINKER_FLAGS ${SYSTEM_LDFLAGS})
- 
-     # Some list shenanigans not being passed through without stringify/listify
-@@ -224,6 +230,7 @@
- 
      file(WRITE ${CMAKE_BINARY_DIR}/${CORE_BUILD_DIR}/ffmpeg/ffmpeg-link-wrapper
    "#!${BASH_COMMAND}
 +  ${ffmpeg_wrapper_env}
    if [[ $@ == *${APP_NAME_LC}.bin* || $@ == *${APP_NAME_LC}${APP_BINARY_SUFFIX}* || $@ == *${APP_NAME_LC}.so* || $@ == *${APP_NAME_LC}-test* || $@ == *MacOS/Kodi* || $@ == *${APP_NAME}.app/${APP_NAME}* ]]
    then
      avcodec=`PKG_CONFIG_PATH=${DEPENDS_PATH}/lib/pkgconfig ${PKG_CONFIG_EXECUTABLE} --libs --static libavcodec`
+--- a/tools/depends/target/ffmpeg/CMakeLists.txt
++++ b/tools/depends/target/ffmpeg/CMakeLists.txt
+@@ -80,7 +80,10 @@
+   if(CORE_PLATFORM_NAME STREQUAL "ps4")
+     # OpenSSL's resolvconf pulls sceNetGetDnsInfo from libc.a; the FFmpeg
+     # configure link tests need the SceNet stubs too.
+-    list(APPEND ffmpeg_conf "--extra-ldflags=${CMAKE_EXE_LINKER_FLAGS} -L${PS4_DEPS_PATH}/lib -lSceNet -lSceNetCtl")
++    if(NOT PS4_FFMPEG_TRIPLE OR NOT PS4_FFMPEG_SYSROOT)
++      message(FATAL_ERROR "PS4 FFmpeg link probes need the target triple and sysroot")
++    endif()
++    list(APPEND ffmpeg_conf "--extra-ldflags=--target=${PS4_FFMPEG_TRIPLE} --sysroot=${PS4_FFMPEG_SYSROOT} ${CMAKE_EXE_LINKER_FLAGS} -L${PS4_DEPS_PATH}/lib -lSceNet -lSceNetCtl")
+   else()
+     list(APPEND ffmpeg_conf "--extra-ldflags=${CMAKE_EXE_LINKER_FLAGS}")
+   endif()
