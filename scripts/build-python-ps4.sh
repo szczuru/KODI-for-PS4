@@ -74,8 +74,12 @@ CLANG_RES="$(clang -print-resource-dir)"
 # calls to the private implementations in tools/python-ps4/ps4_wchar.c.
 WCHAR_RENAMES="-Dwcslen=_Py_ps4_wcslen -Dwmemcpy=_Py_ps4_wmemcpy \
 -Dwmemmove=_Py_ps4_wmemmove -Dwmemset=_Py_ps4_wmemset \
--Dwmemcmp=_Py_ps4_wmemcmp -Dwmemchr=_Py_ps4_wmemchr"
-CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -fshort-wchar -funwind-tables \
+-Dwmemcmp=_Py_ps4_wmemcmp -Dwmemchr=_Py_ps4_wmemchr \
+-Dwcscpy=_Py_ps4_wcscpy -Dwcsncpy=_Py_ps4_wcsncpy \
+-Dwcscmp=_Py_ps4_wcscmp -Dwcsncmp=_Py_ps4_wcsncmp \
+-Dwcschr=_Py_ps4_wcschr -Dwcsrchr=_Py_ps4_wcsrchr \
+-Dwcstok=_Py_ps4_wcstok"
+CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -fshort-wchar -fno-builtin-wcslen -funwind-tables \
 -nostdinc -isysroot $PS4SDK -isystem $PS4SDK/include \
 -isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK \
 -isystem $CLANG_RES/include -I$DEPS_PS4/include -D__ORBIS__ -D_BSD_SOURCE \
@@ -117,7 +121,7 @@ LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \
   done
   # Private 2-byte wchar_t helpers (see the top of the file).
   tmp_wchar="$(mktemp -d)"
-  clang $CFLAGS -c "$TOOLS/ps4_wchar.c" -o "$tmp_wchar/ps4_wchar.o" \
+  clang $CFLAGS -fno-builtin -c "$TOOLS/ps4_wchar.c" -o "$tmp_wchar/ps4_wchar.o" \
     || die "CPython wchar_t helpers failed to compile"
   llvm-ar rcs libpython3.14.a "$tmp_mpd"/*.o "$tmp_expat"/*.o \
     "$tmp_wchar/ps4_wchar.o" Modules/_hacl/*.o
