@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 18
+patches 19
 overlay 11
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -21,6 +21,7 @@ d291f3499326c9497b703cfc432e8d16f3658429e45a3de01a89883c63b3cf99  patches/0013-w
 73289bfcd54cd8126739f1973ee238b82f7b8cad1438ad8174f734cf21832def  patches/0016-ps4-launcher-session-user-work-in-progress.patch
 1618d51a448e2e79b87aaa8064a5ca71b3b3c992207fb576d033208e5bd37008  patches/0017-ps4-crossguid-work-in-progress.patch
 efc6ef1bafd6db7073a4e45709040315946a92a3a04d1fc77ab369832f450b83  patches/0018-ps4-ffmpeg-target-linker-work-in-progress.patch
+e9f35ae986b60fe0995ee858202c0642313581b1d9352820b53ca69fce166cc0  patches/0019-ps4-link-renderer-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
