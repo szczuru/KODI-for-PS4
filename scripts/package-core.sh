@@ -149,26 +149,24 @@ if [[ "${WITH_MEDIA:-1}" == "1" ]]; then
   echo "Shader blobs: $(ls "$STAGE/media/kodi/system/shaders/bin" | wc -l)"
 fi
 
-# System helper files from the OpenOrbis samples.
-SDK_SAMPLE_DIR="${SDK_SAMPLE_DIR:-$PS4SDK/samples/graphics}"
+# OpenOrbis ships the packaging assets in its piglet source sample. Some
+# SDK release archives omit them. Use the files from the matching v0.5.4
+# source revision in that case. PkgTool generates sce_sys/keystone from
+# the GP4 passcode when it creates the inner filesystem.
+SDK_SAMPLE_DIR="${SDK_SAMPLE_DIR:-$PS4SDK/samples/piglet}"
+SAMPLE_URL="https://raw.githubusercontent.com/OpenOrbis/OpenOrbis-PS4-Toolchain/b458dfd9d2f5c40aa249b127c9b9b4488afdc686/samples/piglet"
 copy_sample_file() {
-  local rel="$1" dest="$2"
+  local rel="$1" digest="$2"
   if [[ -f "$SDK_SAMPLE_DIR/$rel" ]]; then
-    cp "$SDK_SAMPLE_DIR/$rel" "$dest"
-    return
+    cp "$SDK_SAMPLE_DIR/$rel" "$STAGE/$rel"
+  else
+    curl -fsSL --retry 3 "$SAMPLE_URL/$rel" -o "$STAGE/$rel"
+    printf '%s  %s\n' "$digest" "$STAGE/$rel" | sha256sum --check --status
   fi
-  local sample_pkg tmp
-  sample_pkg="$(find "$PS4SDK/samples" -name '*.pkg' | head -1)"
-  [[ -n "$sample_pkg" ]] || { echo "ERROR: no OpenOrbis sample package found for $rel" >&2; exit 1; }
-  tmp="$(mktemp -d)"
-  "$TOOLS/PkgTool.Core" pkg_extract "$sample_pkg" "$tmp" >/dev/null
-  cp "$tmp/uroot/$rel" "$dest"
-  rm -rf "$tmp"
 }
-copy_sample_file "sce_sys/keystone" "$STAGE/sce_sys/keystone"
-copy_sample_file "sce_sys/about/right.sprx" "$STAGE/sce_sys/about/right.sprx"
-copy_sample_file "sce_module/libc.prx" "$STAGE/sce_module/libc.prx"
-copy_sample_file "sce_module/libSceFios2.prx" "$STAGE/sce_module/libSceFios2.prx"
+copy_sample_file "sce_sys/about/right.sprx" 1d7b1298bf219ad62a3452fd8ab7fe35fccf674431a24783336a6cb37f45dfed
+copy_sample_file "sce_module/libc.prx" 8ac205d14351edb241238b372b2f1c3350a6385a271483d4867fe9a33bc6e4d3
+copy_sample_file "sce_module/libSceFios2.prx" 905cf6b7c699eccb6b95291fc4dcaf5ce2d2605f450f36496d9b973777afa745
 
 SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_new "$SFO"
