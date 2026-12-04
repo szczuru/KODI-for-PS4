@@ -1,0 +1,31 @@
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -867,6 +867,28 @@
+ void PS4TerminateHandler()
+ {
+   PS4CrashWrite("terminate");
++  // terminate runs in normal thread context, so inspect the active C++
++  // exception before abort turns it into a signal with no error message.
++  const auto error = std::current_exception();
++  if (error)
++  {
++    try
++    {
++      std::rethrow_exception(error);
++    }
++    catch (const std::exception& exception)
++    {
++      char message[224];
++      snprintf(message, sizeof(message), "terminate exception: %s", exception.what());
++      PS4CrashWrite(message, 0, nullptr, false);
++    }
++    catch (...)
++    {
++      PS4CrashWrite("terminate: non-standard exception", 0, nullptr, false);
++    }
++  }
++  else
++    PS4CrashWrite("terminate: no active exception", 0, nullptr, false);
+   abort();
+ }
+ 
