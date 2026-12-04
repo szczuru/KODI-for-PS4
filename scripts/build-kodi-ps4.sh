@@ -15,6 +15,11 @@ shift || true
 TARGETS=("$@")
 [[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(kodi)
 
+# The prebuilt libc++ tests the Linux timeout code, but Orbis returns 60.
+# Apply this after cache restore, on every build, before linking Kodi.
+python3 "$REPO_ROOT/scripts/patch-libcxx-etimedout.py" \
+  --toolchain "${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}"
+
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 
 # Kodi's FindSWIG uses find_program(... NO_CACHE ...), so a cached
