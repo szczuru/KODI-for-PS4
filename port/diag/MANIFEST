@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 24
+patches 25
 overlay 11
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -38,3 +38,4 @@ ca14ccb85387fd634443b56f3547b896040c27a1b67d8ce1e8c23cac2dd50c8f  patches/0021-p
 de1c1ad7631225ff2b8a4e310546e938177d4c4027bff5ae876bd034c4b34065  patches/0022-ps4-font-memory-media-work-in-progress.patch
 f7f53273b208c6112d6ad6edeaa4f9d381f49891db1b35c2922419d5d5d54519  patches/0023-ps4-media-cleanup-abort-work-in-progress.patch
 7e578d18e8e3c705774c73116099ae54150084f22b2ee4ee991028e5a3476fd6  patches/0024-ps4-font-client-vertices-work-in-progress.patch
+08c887313b39b5334f331272a376e0e5e40cb71b6fd74d940ac5abe95e33cd64  patches/0025-ps4-addon-memory-release-gui-dispatch-work-in-progress.patch
