@@ -42,7 +42,12 @@ def main() -> int:
     for vert, frag in g.GUI_SHADERS:
         if "_oes" in vert or "_oes" in frag:
             continue
-        for defines in g.DEFINES_VARIANTS:
+        variants = (
+            g.FONT_DEFINES_VARIANTS
+            if frag == "gles_shader_fonts.frag"
+            else g.DEFINES_VARIANTS
+        )
+        for defines in variants:
             for fname in (vert, frag):
                 final = g.insert_prefix((shaders / fname).read_bytes(), defines)
                 hash_ = f"{g.djb2(final):08x}"

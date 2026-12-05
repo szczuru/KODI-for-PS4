@@ -1,0 +1,208 @@
+diff --git a/xbmc/platform/ps4/MemUtils.cpp b/xbmc/platform/ps4/MemUtils.cpp
+--- a/xbmc/platform/ps4/MemUtils.cpp
++++ b/xbmc/platform/ps4/MemUtils.cpp
+@@ -120,9 +120,10 @@
+                                            &directPhys, &directAvailable);
+ 
+   buffer->totalPhys = totalPhys;
+-  uint64_t available = (flexRc == 0) ? flexibleAvailable : 0;
+-  if (available == 0 && directRc == 0)
+-    available = directAvailable;
++  // Report the same pool in numerator and denominator. Flexible memory is
++  // the separate heap budget, not the free part of the direct-memory pool.
++  // Heap-pressure decisions use GetAvailableFlexibleMemorySize explicitly.
++  uint64_t available = (directRc == 0) ? directAvailable : 0;
+   buffer->availPhys = std::min(available, totalPhys);
+ 
+   static bool logged = false;
+diff --git a/system/shaders/GLES/2.0/gles_shader_fonts.frag b/system/shaders/GLES/2.0/gles_shader_fonts.frag
+--- a/system/shaders/GLES/2.0/gles_shader_fonts.frag
++++ b/system/shaders/GLES/2.0/gles_shader_fonts.frag
+@@ -31,7 +31,11 @@
+   vec4 rgb;
+ 
+   rgb.rgb = m_colour.rgb;
++#if defined(KODI_FONT_R8)
++  rgb.a = m_colour.a * texture2D(m_samp0, m_cord0.xy).r;
++#else
+   rgb.a = m_colour.a * texture2D(m_samp0, m_cord0.xy).a;
++#endif
+ 
+ #if defined(KODI_LIMITED_RANGE)
+   rgb.rgb *= (235.0 - 16.0) / 255.0;
+diff --git a/xbmc/rendering/gles/RenderSystemGLES.cpp b/xbmc/rendering/gles/RenderSystemGLES.cpp
+--- a/xbmc/rendering/gles/RenderSystemGLES.cpp
++++ b/xbmc/rendering/gles/RenderSystemGLES.cpp
+@@ -470,6 +470,12 @@
+     defines += "#define KODI_TRANSFER_PQ 1\n";
+   }
+ 
++  std::string fontDefines = defines;
++#if defined(TARGET_PS4)
++  // Paired with the glshim R8 font atlas and precompiled shader variants.
++  fontDefines += "#define KODI_FONT_R8 1\n";
++#endif
++
+   m_pShader[ShaderMethodGLES::SM_DEFAULT] =
+       std::make_unique<CGLESShader>("gles_shader.vert", "gles_shader_default.frag", defines);
+   if (!m_pShader[ShaderMethodGLES::SM_DEFAULT]->CompileAndLink())
+@@ -516,7 +522,7 @@
+   }
+ 
+   m_pShader[ShaderMethodGLES::SM_FONTS] =
+-      std::make_unique<CGLESShader>("gles_shader_simple.vert", "gles_shader_fonts.frag", defines);
++      std::make_unique<CGLESShader>("gles_shader_simple.vert", "gles_shader_fonts.frag", fontDefines);
+   if (!m_pShader[ShaderMethodGLES::SM_FONTS]->CompileAndLink())
+   {
+     m_pShader[ShaderMethodGLES::SM_FONTS]->Free();
+@@ -525,7 +531,7 @@
+   }
+ 
+   m_pShader[ShaderMethodGLES::SM_FONTS_SHADER_CLIP] =
+-      std::make_unique<CGLESShader>("gles_shader_clip.vert", "gles_shader_fonts.frag", defines);
++      std::make_unique<CGLESShader>("gles_shader_clip.vert", "gles_shader_fonts.frag", fontDefines);
+   if (!m_pShader[ShaderMethodGLES::SM_FONTS_SHADER_CLIP]->CompileAndLink())
+   {
+     m_pShader[ShaderMethodGLES::SM_FONTS_SHADER_CLIP]->Free();
+diff --git a/xbmc/platform/ps4/CMakeLists.txt b/xbmc/platform/ps4/CMakeLists.txt
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -11,6 +11,7 @@
+             PS4MemCanary.cpp
+             PS4HardwareProfile.cpp
+             PS4MediaAccess.cpp
++            PS4MediaCredentials.c
+             PS4Launcher.cpp
+             PS4DatabaseLocks.cpp
+             PS4ShaderBin.cpp
+@@ -60,3 +61,5 @@
+                             COMPILE_OPTIONS "-ffreestanding;-mno-red-zone")
+ list(APPEND SOURCES ${JBC_SOURCES})
+ core_add_library(ps4support)
++
++target_include_directories(ps4support PRIVATE "${PS4_JBC_SOURCE_DIR}")
+diff --git a/xbmc/platform/ps4/PS4MediaCredentials.c b/xbmc/platform/ps4/PS4MediaCredentials.c
+new file mode 100644
+--- /dev/null
++++ b/xbmc/platform/ps4/PS4MediaCredentials.c
+@@ -0,0 +1,31 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "jailbreak.h"
++
++static struct jbc_cred original;
++static int elevated;
++
++int PS4EnableMediaRoot(void)
++{
++  if (elevated) return 0;
++  int result = jbc_get_cred(&original);
++  if (result) return result;
++  struct jbc_cred root = original;
++  result = jbc_jailbreak_cred(&root);
++  if (result) return result;
++  // Keep the application namespace (/app0, /data) while granting permission
++  // to read mounted host media. Do this before Kodi starts worker threads.
++  root.cdir = original.cdir;
++  root.rdir = original.rdir;
++  root.jdir = original.jdir;
++  result = jbc_set_cred(&root);
++  if (!result) elevated = 1;
++  return result;
++}
++
++int PS4RestoreMediaRoot(void)
++{
++  if (!elevated) return 0;
++  int result = jbc_set_cred(&original);
++  if (!result) elevated = 0;
++  return result;
++}
+diff --git a/xbmc/platform/ps4/PS4MediaAccess.cpp b/xbmc/platform/ps4/PS4MediaAccess.cpp
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -1,11 +1,15 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ #include <cerrno>
+ #include <cstdio>
++#include <cstring>
+ #include <dirent.h>
+ #include <initializer_list>
+ #include <sys/stat.h>
+ #include <orbis/libkernel.h>
+ #include <orbis/SystemService.h>
++
++extern "C" int PS4EnableMediaRoot(void);
++extern "C" int PS4RestoreMediaRoot(void);
+ 
+ extern "C" int jbc_mount_in_sandbox(const char* systemPath, const char* name);
+ 
+@@ -27,13 +31,35 @@
+     const int result = jbc_mount_in_sandbox("/mnt", "mnt");
+     if (log) { fprintf(log, "libjbc mount /mnt result=%d\n", result); fflush(log); }
+   }
+-  for (const char* path : {"/mnt", "/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
++  // Mount the optical filesystem itself: parent nullfs mounts need not
++  // expose the contents of a nested mount. This alias preserves /app0.
++  DIR* disc = opendir("/disc");
++  if (disc) closedir(disc);
++  else
++  {
++    const int result = jbc_mount_in_sandbox("/mnt/disc", "disc");
++    if (log) { fprintf(log, "direct optical mount /disc result=%d\n", result); fflush(log); }
++  }
++  const int rootResult = PS4EnableMediaRoot();
++  if (log) { fprintf(log, "media root credentials result=%d\n", rootResult); fflush(log); }
++  for (const char* path : {"/mnt", "/mnt/disc", "/disc", "/mnt/usb0", "/mnt/usb1"})
+   {
+     errno = 0;
+     DIR* dir = opendir(path);
+     const int error = errno;
+     if (log) fprintf(log, "%s accessible=%d errno=%d\n", path, dir != nullptr, error);
+-    if (dir) closedir(dir);
++    if (dir)
++    {
++      unsigned count = 0;
++      errno = 0;
++      while (const dirent* entry = readdir(dir))
++      {
++        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
++        ++count;
++      }
++      if (log) fprintf(log, "%s entries=%u readdir_errno=%d\n", path, count, errno);
++      closedir(dir);
++    }
+   }
+   if (log) fclose(log);
+ }
+@@ -48,6 +74,10 @@
+ {
+   // Returning from main reaches musl's forbidden exit syscall (SIGSYS).
+   // Kodi has already saved settings and completed its normal cleanup here.
++  const int restore = PS4RestoreMediaRoot();
++  char credentials[64];
++  snprintf(credentials, sizeof(credentials), "restore credentials result=%d", restore);
++  PS4ShutdownStage(credentials);
+   const int module = sceKernelLoadStartModule(
+       "/system/common/lib/libSceSystemService.sprx", 0, nullptr, 0, nullptr, nullptr);
+   char message[128];
+diff --git a/xbmc/platform/posix/PosixMountProvider.cpp b/xbmc/platform/posix/PosixMountProvider.cpp
+--- a/xbmc/platform/posix/PosixMountProvider.cpp
++++ b/xbmc/platform/posix/PosixMountProvider.cpp
+@@ -66,7 +66,7 @@
+ {
+ #if defined(__ORBIS__)
+   // Orbis has no mount command. Browse only directories exposed by the system.
+-  for (const char* path : {"/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
++  for (const char* path : {"/disc", "/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
+   {
+     DIR* directory = opendir(path);
+     if (!directory)
+@@ -75,7 +75,7 @@
+ 
+     CMediaSource share;
+     share.strPath = path;
+-    share.strName = path;
++    share.strName = std::string(path) == "/disc" ? "Optical disc (root)" : path;
+     share.m_iDriveType = SourceType::REMOVABLE;
+     share.m_ignore = true;
+     drives.push_back(share);

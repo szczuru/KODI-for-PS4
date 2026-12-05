@@ -76,6 +76,18 @@ DEFINES_VARIANTS = [
     "#define KODI_LIMITED_RANGE 1\n#define KODI_TRANSFER_PQ 1\n",
 ]
 
+# PS4 uploads GL_ALPHA font atlases as R8 and reads the glyph from .r.
+FONT_DEFINES_VARIANTS = [
+    "",
+    "#define KODI_LIMITED_RANGE 1\n",
+    "#define KODI_TRANSFER_PQ 1\n",
+    "#define KODI_LIMITED_RANGE 1\n#define KODI_TRANSFER_PQ 1\n",
+    "#define KODI_FONT_R8 1\n",
+    "#define KODI_LIMITED_RANGE 1\n#define KODI_FONT_R8 1\n",
+    "#define KODI_TRANSFER_PQ 1\n#define KODI_FONT_R8 1\n",
+    "#define KODI_LIMITED_RANGE 1\n#define KODI_TRANSFER_PQ 1\n#define KODI_FONT_R8 1\n",
+]
+
 
 def djb2(buf: bytes) -> int:
     h = 5381
@@ -596,7 +608,12 @@ def main() -> int:
     failures = []
     with tempfile.TemporaryDirectory() as tmp:
         for vert, frag in GUI_SHADERS:
-            for di, defines in enumerate(DEFINES_VARIANTS):
+            variants = (
+                FONT_DEFINES_VARIANTS
+                if frag == "gles_shader_fonts.frag"
+                else DEFINES_VARIANTS
+            )
+            for di, defines in enumerate(variants):
                 for stage, fname in (("vertex", vert), ("fragment", frag)):
                     path = os.path.join(args.shaders_dir, fname)
                     final = insert_prefix(open(path, "rb").read(), defines)

@@ -94,6 +94,18 @@ if [[ "${WITH_MEDIA:-1}" == "1" ]]; then
     04f036cd135f40e4069296d261e52ff8191b6d9c7b641e6c48ae79a298fa3192 \
     "$POLISH_ZIP" | sha256sum --check --status
   python3 -m zipfile -e "$POLISH_ZIP" "$STAGE/media/kodi/addons"
+  # A merely discovered add-on is disabled by SyncInstalled. Register the
+  # bundled language like English, including migration of existing profiles.
+  python3 - "$STAGE/media/kodi/system/addon-manifest.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+path = sys.argv[1]
+tree = ET.parse(path)
+root = tree.getroot()
+if not any(node.text == "resource.language.pl_pl" for node in root.findall("addon")):
+    ET.SubElement(root, "addon").text = "resource.language.pl_pl"
+tree.write(path, encoding="utf-8", xml_declaration=True)
+PY
 
   # Python is linked statically; ship its standard library at the prefix that
   # XBPython sets in PYTHONHOME.

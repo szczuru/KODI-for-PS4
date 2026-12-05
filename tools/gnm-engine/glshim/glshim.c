@@ -1,5 +1,5 @@
 /*
- * glshim v1 â€” GLES2 subset over sceGnm for Kodi PS4.
+ * glshim v1 — GLES2 subset over sceGnm for Kodi PS4.
  *
  * The GUI of Kodi speaks GLES2 (plus a few GLES3 entry points that are
  * stubbed for now).  This file implements that API on top of sceGnm and
@@ -280,6 +280,11 @@ typedef struct {
 	 * right after submitting flip N. */
 	int pipeline;
 	int flip_pending;
+	/* Set when the GPU did not retire the submitted command buffer before
+	 * the EOP deadline.  The command buffer, the per-frame arena and the
+	 * garbage list are still owned by the GPU; skip frames until the EOP
+	 * label advances instead of resetting them under the GPU. */
+	int gpu_stalled;
 	/* Wait for the next vblank before submitting the flip.  Off by default:
 	 * the pipeline submits as soon as the previous flip retires, so the
 	 * queued flip has a full refresh of margin for CPU scheduling jitter. */
@@ -291,6 +296,10 @@ typedef struct {
 	/* PS4_GL_LA_RGBA8=1 or /data/kodi/la-rgba8 restores the old 4 B
 	 * chroma path for A/B; default is the 2 B RG8 path. */
 	int la_rgba8;
+	/* Free GNM bytes (KiB) after the last drained frame.  Kodi's memory
+	 * guard reads this through glShimGetGmemFreeKB(); the value is updated
+	 * on the GL thread after garbage_drain(), so it never races memalloc. */
+	uint64_t gmem_free_kb;
 	unsigned present_count;
 } GlState;
 
@@ -381,7 +390,6 @@ void glShimLog(const char* fmt, ...) {
 	 * file instead of per process. */
 	if (!session_started) {
 		session_started = 1;
-		/* This logger also runs before Kodi creates the profile on first boot. */
 		(void)mkdir("/data/kodi", 0777);
 		if (log_fd >= 0) {
 			close(log_fd);
@@ -458,8 +466,13 @@ static void* arena_alloc(size_t size, size_t align) {
 	if (align < 16)
 		align = 16;
 	size_t off = (g.arenaoff + align - 1) & ~(align - 1);
-	if (off + size > FRAME_ARENA_SIZE)
+	if (off > FRAME_ARENA_SIZE || size > FRAME_ARENA_SIZE - off) {
+		static unsigned failures;
+		if (failures++ < 8)
+			slog("arena: exhausted requested=%zu used=%zu capacity=%u", size, off, FRAME_ARENA_SIZE);
+		shim_set_error(GL_OUT_OF_MEMORY);
 		return NULL;
+	}
 	void* p = g.arena + off;
 	g.arenaoff = off + size;
 	memset(p, 0, size);
@@ -974,8 +987,31 @@ static void begin_gpu_frame(void) {
 	}
 }
 
+/* Return 1 when the command buffer may be written again.  After an EOP
+ * timeout the submitted buffer belongs to the GPU; reset it only once the
+ * label proves the GPU retired it, and drop any partial frame built while
+ * stalled.  Callers must bail out when this returns 0. */
+static int gpu_recover_if_ready(void) {
+	if (!g.gpu_stalled)
+		return 1;
+	if (*g.label != 1)
+		return 0;
+	g.gpu_stalled = 0;
+	g.draw.valid = 0;
+	begin_gpu_frame();
+	slog("present: GPU recovered after stall");
+	return 1;
+}
+
 uint64_t glShimPresentCount(void) {
 	return (uint64_t)g.present_count;
+}
+
+/* Free GNM memory in KiB, refreshed after the last drained frame.  Kodi uses
+ * it to decide when to release unused GUI textures; it is deliberately a
+ * cached value so the render thread never takes a lock from the app thread. */
+uint64_t glShimGetGmemFreeKB(void) {
+	return g.gmem_free_kb;
 }
 
 uint64_t glShimGetProcessTimeUs(void) {
@@ -1075,6 +1111,23 @@ void glShimPresent(void) {
 		glShimInit(1920, 1080);
 	if (!g.ready)
 		return;
+	/* A previous frame timed out waiting for the EOP event.  Resetting the
+	 * command buffer or the arena before the GPU retires it would make the
+	 * GPU read freed/reused memory, so drop frames until the label moves. */
+	if (g.gpu_stalled) {
+		if (!gpu_recover_if_ready()) {
+			static unsigned stalled_logs;
+			if (stalled_logs < 4) {
+				slog("present: GPU still busy; frame skipped");
+				stalled_logs++;
+			}
+			return;
+		}
+		/* The buffer was just reset; the draws for this frame were
+		 * appended to the old one.  Drop the present and let Kodi build a
+		 * clean frame into the new command buffer. */
+		return;
+	}
 	static int combined_flip = -1;
 	if (combined_flip < 0) {
 		/* Default on: the DCB and the flip go out in one call, which is how
@@ -1147,6 +1200,7 @@ void glShimPresent(void) {
 	uint64_t prevflip_us = 0;
 	uint64_t flip_submit_us = 0;
 	bool flip_ok = true;
+	bool gpu_done = true;
 	if (combined_ok) {
 		/* The flip is queued behind the draws, so waiting for the flip
 		 * event proves the GPU finished and the buffer was scanned out.
@@ -1154,6 +1208,7 @@ void glShimPresent(void) {
 		 * extra CPU spin. */
 		const uint64_t wait_start = sceKernelGetProcessTime();
 		flip_ok = displayctx_wait_flip(&g.display);
+		gpu_done = flip_ok;
 		wait_us = sceKernelGetProcessTime() - wait_start;
 	} else {
 		const uint64_t wait_start = sceKernelGetProcessTime();
@@ -1162,6 +1217,7 @@ void glShimPresent(void) {
 			if (sceKernelGetProcessTime() > wait_deadline) {
 				slog("present: GPU wait timeout (label=%llu)",
 				     (unsigned long long)*g.label);
+				gpu_done = false;
 				break;
 			}
 		}
@@ -1220,11 +1276,20 @@ void glShimPresent(void) {
 		canary_presents++;
 	}
 #endif
-	g.fbidx = (g.fbidx + 1) % FRAME_BUFFERS;
-	sceGnmSubmitDone();
-	begin_gpu_frame();
-	g.draw.valid = 0;
-	garbage_drain();
+	if (!gpu_done) {
+		/* The command buffer and the arena still belong to the GPU.  Keep
+		 * the frame index and the pending flip; the next present retries
+		 * the EOP check and only then resets the buffers. */
+		g.gpu_stalled = 1;
+		slog("present: GPU not retired; holding buffers");
+	} else {
+		g.fbidx = (g.fbidx + 1) % FRAME_BUFFERS;
+		sceGnmSubmitDone();
+		begin_gpu_frame();
+		g.draw.valid = 0;
+		garbage_drain();
+		g.gmem_free_kb = memalloc_free_bytes(&g.mem) / 1024;
+	}
 
 	static uint64_t perf_accum_cpu_us;
 	static uint64_t perf_accum_present_us;
@@ -1561,6 +1626,8 @@ void glClear(GLenum mask) {
 		glShimInit(1920, 1080);
 	if (!g.ready)
 		return;
+	if (!gpu_recover_if_ready())
+		return;
 #if defined(PS4_RENDER_CANARY)
 	CANARY_MARK(CANARY_SLOT_CLEAR);
 	if (mask & GL_COLOR_BUFFER_BIT)
@@ -1616,7 +1683,11 @@ void glFlush(void) {}
 static const GLubyte k_vendor[] = "Kodi PS4";
 static const GLubyte k_renderer[] = "sceGnm glshim";
 static const GLubyte k_version[] = "OpenGL ES 2.0 glshim";
-static const GLubyte k_extensions[] = "";
+/* glTexImage2D already accepts GL_BGRA_EXT and uploads it as RGBA8; expose
+ * the extension so Kodi's texture path can use the native byte order
+ * instead of doing a CPU swizzle. */
+static const GLubyte k_extensions[] = "GL_EXT_texture_format_BGRA8888";
+static const GLubyte* const k_extension_list[] = {k_extensions};
 const GLubyte* glGetString(GLenum name) {
 	switch (name) {
 	case GL_VENDOR:
@@ -1632,8 +1703,8 @@ const GLubyte* glGetString(GLenum name) {
 	}
 }
 const GLubyte* glGetStringi(GLenum name, GLuint index) {
-	(void)name;
-	(void)index;
+	if (name == GL_EXTENSIONS && index < sizeof(k_extension_list) / sizeof(k_extension_list[0]))
+		return k_extension_list[index];
 	return NULL;
 }
 void glGetIntegerv(GLenum pname, GLint* params) {
@@ -1651,7 +1722,25 @@ void glGetIntegerv(GLenum pname, GLint* params) {
 		*params = MAX_ATTRIBS;
 		break;
 	case GL_NUM_EXTENSIONS:
-		*params = 0;
+		*params = (GLint)(sizeof(k_extension_list) / sizeof(k_extension_list[0]));
+		break;
+	case GL_BLEND_SRC_RGB:
+		*params = (GLint)g.blend_src;
+		break;
+	case GL_BLEND_DST_RGB:
+		*params = (GLint)g.blend_dst;
+		break;
+	case GL_BLEND_SRC_ALPHA:
+		*params = (GLint)g.blend_src_a;
+		break;
+	case GL_BLEND_DST_ALPHA:
+		*params = (GLint)g.blend_dst_a;
+		break;
+	case GL_BLEND_EQUATION_RGB:
+		*params = (GLint)g.blend_equation;
+		break;
+	case GL_BLEND_EQUATION_ALPHA:
+		*params = (GLint)g.blend_equation_a;
 		break;
 	case GL_VIEWPORT:
 		memcpy(params, g.vp, sizeof(g.vp));
@@ -1859,6 +1948,10 @@ static void upload_row(uint8_t* dst, const uint8_t* src, GLsizei width, GLenum f
 		memcpy(dst, src, (size_t)width);
 		return;
 	}
+	if (dst_bpp == 1 && format == GL_ALPHA && type == GL_UNSIGNED_BYTE) {
+		memcpy(dst, src, (size_t)width);
+		return;
+	}
 	if (dst_bpp == 2 && format == GL_RED && type == GL_UNSIGNED_SHORT) {
 		memcpy(dst, src, (size_t)width * 2);
 		return;
@@ -2029,12 +2122,22 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei widt
 	// this path and V came out as 1.0 (magenta video).
 	const bool fast_luma =
 	    (format == GL_LUMINANCE && (width >= 512 || height >= 512));
+	/* Font atlases are the only GL_ALPHA textures Kodi allocates empty and
+	 * then fills with glTexSubImage2D (GUIFontTTFGLES).  Upload every one
+	 * of them as R8, not only the large atlases: the font shader reads the
+	 * coverage from .r (KODI_FONT_R8), so a small RGBA8 atlas would render
+	 * as transparent text in the menus that use a different font size.
+	 * Overlay/subtitle GL_ALPHA textures are created with pixel data and
+	 * keep the RGBA8/.a path. */
+	const bool font_alpha =
+	    (format == GL_ALPHA && type == GL_UNSIGNED_BYTE && pixels == NULL);
+	const bool fast_alpha = font_alpha;
 	/* NV12 chroma is a large LUMINANCE_ALPHA plane.  Keep it at 2 B/texel
 	 * (RG8) unless the A/B toggle asks for the old 4 B RGBA8 path. */
 	const bool fast_la = (format == GL_LUMINANCE_ALPHA &&
 			      (width >= 512 || height >= 512) && t->video_unorm &&
 			      !g.la_rgba8);
-	const int dst_bpp = is_r16 ? 2 : (fast_luma ? 1 : (fast_la ? 2 : 4));
+	const int dst_bpp = is_r16 ? 2 : ((fast_luma || fast_alpha) ? 1 : (fast_la ? 2 : 4));
 #if defined(PS4_RENDER_CANARY)
 	CANARY_MARK(CANARY_SLOT_TEX);
 	if (CANARY_TAKE(CANARY_SLOT_TEX, 16)) {
@@ -2110,7 +2213,7 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei widt
 	 * Keep them out of the GPU L1/L2 caches; otherwise the sampler can keep
 	 * reading stale texels even though the CPU atlas (and the .raw dump) is
 	 * correct.  Static GUI textures stay read-only/cached. */
-	if (format == GL_ALPHA && width >= 512)
+	if (font_alpha)
 		/* The atlas is updated in place with glTexSubImage2D after the first
 		 * draw.  Coherent L2 was still returning stale glyph rows on the
 		 * console, so bypass L2 entirely for this dynamic texture. */
@@ -2122,6 +2225,20 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei widt
 	gnmTexSetHeight(&tex, (uint32_t)height);
 	if (t->pixels) {
 		texture_canary_check(t, "replace");
+		/* Redefining a texture detaches it from every FBO: the old
+		 * color surface and the new allocation have different base
+		 * addresses.  Drop the cached render target before the old
+		 * memory is queued for free. */
+		for (int j = 0; j < MAX_FRAMEBUFFERS; j++) {
+			if (g.framebuffers[j].used && g.framebuffers[j].texid == t->id) {
+				g.framebuffers[j].texid = 0;
+				g.framebuffers[j].rt_valid = 0;
+				g.framebuffers[j].width = g.framebuffers[j].height = 0;
+				if (g.cur_fbo == g.framebuffers[j].id)
+					g.cur_fbo = 0;
+				g.draw.valid = 0;
+			}
+		}
 		garbage_add(t->pixels);
 	}
 	t->pixels = mem;
@@ -2131,7 +2248,7 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei widt
 	t->tex = tex;
 	t->width = width;
 	t->height = height;
-	t->dynamic = (format == GL_ALPHA && width >= 512);
+	t->dynamic = font_alpha;
 	g.textures_dirty = 1;
 	g.cache_flush_needed = 1;
 	if (fast_la) {
@@ -2140,6 +2257,14 @@ void glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei widt
 			slog("tex: la rg8 %dx%d pitch=%d rows=%d bytes=%zu", width, height,
 			     pitch, rows, bytes);
 			la_rg8_logged++;
+		}
+	}
+	if (font_alpha) {
+		static int font_alpha_logged;
+		if (font_alpha_logged < 16) {
+			slog("tex: font alpha R8 %dx%d pitch=%d rows=%d bytes=%zu", width,
+			     height, pitch, rows, bytes);
+			font_alpha_logged++;
 		}
 	}
 	if (t->dynamic) {
@@ -2185,7 +2310,8 @@ void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
 	const int source_bpp = src_bpp(format, type);
 	if (source_bpp <= 0 ||
 	    (t->bpp != 1 && t->bpp != 2 && t->bpp != 4) ||
-	    (t->bpp == 1 && !(format == GL_LUMINANCE && type == GL_UNSIGNED_BYTE)) ||
+	    (t->bpp == 1 &&
+	     !((format == GL_LUMINANCE || format == GL_ALPHA) && type == GL_UNSIGNED_BYTE)) ||
 	    (t->bpp == 2 &&
 	     !((format == GL_LUMINANCE_ALPHA && type == GL_UNSIGNED_BYTE) ||
 	       (format == GL_RED && type == GL_UNSIGNED_SHORT)))) {
@@ -2210,7 +2336,7 @@ void glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoffset,
 	texture_canary_check(t, "subimage");
 	g.textures_dirty = 1;
 	g.cache_flush_needed = 1;
-	if (format == GL_ALPHA && t->width >= 512) {
+	if (t->dynamic) {
 		/* Make the new glyph rows visible before the draw that references
 		 * them; waiting until present was too late on some runs. */
 		sceGnmFlushGarlic();
@@ -2257,6 +2383,11 @@ void glGenBuffers(GLsizei n, GLuint* buffers) {
 				id = g.buffers[j].id;
 				break;
 			}
+		}
+		if (!id) {
+			static unsigned failures;
+			if (failures++ < 8) slog("buffer: handle table exhausted capacity=%d", MAX_BUFFERS);
+			shim_set_error(GL_OUT_OF_MEMORY);
 		}
 		buffers[i] = id;
 	}
@@ -3244,6 +3375,8 @@ static int draw_common(GLenum mode, GLint first, GLsizei count, GLenum type,
 		       const void* indices, int indexed) {
 	if (!g.ready)
 		glShimInit(1920, 1080);
+	if (!gpu_recover_if_ready())
+		return 0;
 	ShimProgram* p = program_by_id(g.program);
 	if (!g.ready || !p || !p->linked || count <= 0)
 		return 0;
@@ -3264,7 +3397,9 @@ static int draw_common(GLenum mode, GLint first, GLsizei count, GLenum type,
 			uint32_t v = ielem == 1 ? isrc[i]
 					 : (ielem == 2 ? ((const uint16_t*)isrc)[i]
 						       : ((const uint32_t*)isrc)[i]);
-			/* Reject an index that would wrap maxidx + 1 and escape the VBO. */
+			/* GL_PRIMITIVE_RESTART_FIXED_INDEX (or a corrupt index)
+			 * would make maxidx+1 wrap and the vertex views address
+			 * far outside the buffer.  Drop the draw instead. */
 			if (v == 0xFFFFFFFFu) {
 				shim_set_error(GL_INVALID_OPERATION);
 				return 0;

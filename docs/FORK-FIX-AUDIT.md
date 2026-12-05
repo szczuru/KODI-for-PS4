@@ -57,3 +57,22 @@ existing language preferences are preserved.
 Sources: [upstream port](https://github.com/washaka81/KODI-for-PS4/tree/73a57c3),
 [libjbc](https://github.com/sleirsgoevy/ps4-libjbc/tree/4dd18714fa7af7e15813d6a11537b60bb8c6f79c),
 [Polish add-on](https://mirrors.kodi.tv/addons/piers/resource.language.pl_pl/).
+
+## Follow-up after console test
+
+The next console logs confirmed normal exit and discovery of the Polish add-on.
+Polish was disabled because it was not in addon-manifest.xml; packaging now
+registers it as a required system resource, which also enables it in an existing
+profile. Memory status mixed direct total with flexible availability; it now
+reports direct total/availability together and keeps separate flexible diagnostics.
+
+The full upstream renderer update, including GPU retirement protection and R8
+font atlases, is now integrated with both font shader variants and generator /
+validator updates. Allocation failures are logged in a bounded way. This is a
+candidate fix for disappearing labels, pending a sustained console test.
+
+The parent /mnt nullfs mount succeeded on console but opendir alone did not
+prove disc content was readable. A separate /disc mount now targets the optical
+filesystem directly. Root credentials are kept for media access while the
+application directory namespace is preserved; credentials are restored on exit.
+media-access.log now records directory entry counts and readdir errors.
