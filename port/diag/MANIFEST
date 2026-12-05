@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 25
+patches 24
 overlay 11
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -23,6 +23,10 @@ d291f3499326c9497b703cfc432e8d16f3658429e45a3de01a89883c63b3cf99  patches/0013-w
 efc6ef1bafd6db7073a4e45709040315946a92a3a04d1fc77ab369832f450b83  patches/0018-ps4-ffmpeg-target-linker-work-in-progress.patch
 e9f35ae986b60fe0995ee858202c0642313581b1d9352820b53ca69fce166cc0  patches/0019-ps4-link-renderer-work-in-progress.patch
 24cbf5a26beb481219e2f69b4219edb1917c5cbaf25575c933c53bb96327740e  patches/0020-ps4-terminate-exception-work-in-progress.patch
+ca14ccb85387fd634443b56f3547b896040c27a1b67d8ce1e8c23cac2dd50c8f  patches/0021-ps4-media-and-exit-work-in-progress.patch
+de1c1ad7631225ff2b8a4e310546e938177d4c4027bff5ae876bd034c4b34065  patches/0022-ps4-font-memory-media-work-in-progress.patch
+f7f53273b208c6112d6ad6edeaa4f9d381f49891db1b35c2922419d5d5d54519  patches/0023-ps4-media-cleanup-abort-work-in-progress.patch
+7e578d18e8e3c705774c73116099ae54150084f22b2ee4ee991028e5a3476fd6  patches/0024-ps4-font-client-vertices-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
@@ -31,11 +35,6 @@ dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depend
 7a4943ff8fe77a1252a29298197c60f7e22919c1d0381613ce6e6a60068667ce  ./xbmc/cores/VideoPlayer/PS4VideoTrace.h
 81200914a02b2dbfed2fa728c3c37981c48d12ce2b8fb92ee3cb7f1b5cc91ab2  ./xbmc/platform/ps4/PS4AllocTrace.cpp
 ada5ffabcc0e586ba9563df0c663cd3d09f3c5300c5ed3f9007b5bc087533eef  ./xbmc/platform/ps4/PS4AllocTrace.h
-a4700bd7990473a887d09258732491e72746a466c990227b5c29cd16c154aac7  ./xbmc/platform/ps4/PS4MemCanary.cpp
+de75656b5d6400999aff7032e02b3e2a979a97f897fc896756081b7b07c2ac00  ./xbmc/platform/ps4/PS4MemCanary.cpp
 fb84127c636516c3d3278e3dea2544b67aee8af6d2ce36561eaf646bf0fb80c2  ./xbmc/platform/ps4/PS4MemCanary.h
 121f06a4cf94963f304929f680399a10ab93d99bc8258ecfa01cd6838549c96c  ./xbmc/platform/ps4/PS4Time.h
-ca14ccb85387fd634443b56f3547b896040c27a1b67d8ce1e8c23cac2dd50c8f  patches/0021-ps4-media-and-exit-work-in-progress.patch
-de1c1ad7631225ff2b8a4e310546e938177d4c4027bff5ae876bd034c4b34065  patches/0022-ps4-font-memory-media-work-in-progress.patch
-f7f53273b208c6112d6ad6edeaa4f9d381f49891db1b35c2922419d5d5d54519  patches/0023-ps4-media-cleanup-abort-work-in-progress.patch
-7e578d18e8e3c705774c73116099ae54150084f22b2ee4ee991028e5a3476fd6  patches/0024-ps4-font-client-vertices-work-in-progress.patch
-08c887313b39b5334f331272a376e0e5e40cb71b6fd74d940ac5abe95e33cd64  patches/0025-ps4-addon-memory-release-gui-dispatch-work-in-progress.patch

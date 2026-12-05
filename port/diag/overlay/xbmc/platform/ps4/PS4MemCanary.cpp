@@ -221,16 +221,20 @@ void PS4MemoryReleaseForPlayback()
     return;
 
   /* Home/TextureManager cleanup takes the graphics context and must run on
-   * the GUI thread.  CAddonInstallJob::DoWork runs on a CJobManager worker;
-   * doing GUI work there can deadlock while the GUI thread waits for the
-   * install job.  Skip it off-thread instead of risking a freeze. */
+   * the GUI thread. Add-on jobs run on workers, so synchronously dispatch the
+   * cleanup while the GUI event loop remains free to service this callback. */
   const auto messenger = CServiceBroker::GetAppMessenger();
-  if (!messenger || !messenger->IsGUIThread())
+  if (!messenger)
+    return;
+  if (!messenger->IsGUIThread())
   {
-    PS4MemCanaryLog("playback-release-skip-non-gui");
+    PS4MemCanaryLog("playback-release-dispatch-gui");
     CLog::Log(LOGINFO,
-              "PS4 playback: flex={} MB; skipping GUI release on non-GUI thread",
+              "PS4 memory: flex={} MB; dispatching cache release to GUI thread",
               flexible / (1024ULL * 1024ULL));
+    KODI::MESSAGING::ThreadMessageCallback callback{
+        [](void*) { PS4MemoryReleaseForPlayback(); }, nullptr};
+    messenger->SendMsg(TMSG_CALLBACK, -1, -1, &callback);
     return;
   }
 
