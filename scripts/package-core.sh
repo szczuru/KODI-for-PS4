@@ -85,6 +85,16 @@ if [[ "${WITH_MEDIA:-1}" == "1" ]]; then
     exit 1
   fi
 
+  # Include Polish offline, so first boot does not depend on repository access.
+  POLISH_ZIP="$ROOT_DIR/build/resource.language.pl_pl-11.0.95.zip"
+  curl -fsSL --retry 3 \
+    https://mirrors.kodi.tv/addons/piers/resource.language.pl_pl/resource.language.pl_pl-11.0.95.zip \
+    -o "$POLISH_ZIP"
+  printf '%s  %s\n' \
+    04f036cd135f40e4069296d261e52ff8191b6d9c7b641e6c48ae79a298fa3192 \
+    "$POLISH_ZIP" | sha256sum --check --status
+  python3 -m zipfile -e "$POLISH_ZIP" "$STAGE/media/kodi/addons"
+
   # Python is linked statically; ship its standard library at the prefix that
   # XBPython sets in PYTHONHOME.
   PYTHON_LIB="${PYTHON_LIB:-${DEPS_PS4:-/tmp/kodi-deps-ps4}/lib/python3.14}"

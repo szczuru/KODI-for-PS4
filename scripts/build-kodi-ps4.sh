@@ -15,6 +15,11 @@ shift || true
 TARGETS=("$@")
 [[ ${#TARGETS[@]} -eq 0 ]] && TARGETS=(kodi)
 
+# Kodi's std::wstring uses four-byte elements; the SDK C library uses two.
+# Python has its own private two-byte helpers and must not use these symbols.
+OO_PS4_TOOLCHAIN="${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}" \
+  bash "$REPO_ROOT/scripts/patch-libc-wchar.sh"
+
 # The prebuilt libc++ tests the Linux timeout code, but Orbis returns 60.
 # Apply this after cache restore, on every build, before linking Kodi.
 python3 "$REPO_ROOT/scripts/patch-libcxx-etimedout.py" \

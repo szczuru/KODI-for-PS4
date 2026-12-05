@@ -51,7 +51,10 @@ if [[ "${PS4_STACK_CANARY:-0}" == "1" ]]; then
   STACK_CANARY_ARGS=(-DPS4_STACK_CANARY=ON)
 fi
 
+bash "$REPO_ROOT/scripts/setup-libjbc.sh"
+
 cmake -S "$KODI_SRC_DIR" -B "$BUILD_DIR" \
+  -DPS4_JBC_SOURCE_DIR="$REPO_ROOT/build/libjbc" \
   -DCMAKE_TOOLCHAIN_FILE="$REPO_ROOT/cmake/ps4sdk-direct.cmake" \
   -DCORE_SYSTEM_NAME=freebsd \
   -DCORE_PLATFORM_NAME=ps4 \

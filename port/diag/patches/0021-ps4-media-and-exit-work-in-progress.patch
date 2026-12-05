@@ -1,0 +1,132 @@
+diff --git a/xbmc/platform/posix/main.cpp b/xbmc/platform/posix/main.cpp
+--- a/xbmc/platform/posix/main.cpp
++++ b/xbmc/platform/posix/main.cpp
+@@ -29,6 +29,9 @@
+ 
+ #if defined(TARGET_PS4)
+ extern "C" void PS4_EarlyVideoOutInit(void);
++extern "C" void PS4MountMedia(void);
++extern "C" void PS4ShutdownStage(const char* stage);
++extern "C" void PS4ExitToShell(int status);
+ #include "platform/ps4/PlatformPs4.h"
+ #endif
+ 
+@@ -56,6 +59,7 @@
+   // The PS4 needs HOME and KODI_HOME before Kodi resolves the directories
+   // of the profile, which happens before the platform is initialised.
+   PreparePS4Environment();
++  PS4MountMedia();
+ #endif
+ 
+ #if defined(_DEBUG)
+@@ -94,6 +98,9 @@
+ #endif
+ 
+   int status = XBMC_Run(true);
++#if defined(TARGET_PS4)
++  PS4ShutdownStage("XBMC_Run returned");
++#endif
+   /* A failed Create() leaves services only partially initialised; the
+    * settings/environment teardown can then dereference a null object (the
+    * initial CE-34878-0 path).  Nothing needs tearing down when startup
+@@ -101,5 +108,9 @@
+   if (status != -1)
+     CAppEnvironment::TearDown();
+ 
++#if defined(TARGET_PS4)
++  PS4ShutdownStage("environment teardown complete");
++  PS4ExitToShell(status);
++#endif
+   return status;
+ }
+diff --git a/xbmc/platform/ps4/CMakeLists.txt b/xbmc/platform/ps4/CMakeLists.txt
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -10,6 +10,7 @@
+             PS4AllocTrace.cpp
+             PS4MemCanary.cpp
+             PS4HardwareProfile.cpp
++            PS4MediaAccess.cpp
+             PS4Launcher.cpp
+             PS4DatabaseLocks.cpp
+             PS4ShaderBin.cpp
+@@ -49,4 +50,13 @@
+                       ../linux/DBusUtil.h)
+ endif()
+ 
++if(NOT EXISTS "${PS4_JBC_SOURCE_DIR}/jailbreak.c")
++  message(FATAL_ERROR "Run scripts/setup-libjbc.sh and set PS4_JBC_SOURCE_DIR")
++endif()
++set(JBC_SOURCES "${PS4_JBC_SOURCE_DIR}/jailbreak.c"
++                "${PS4_JBC_SOURCE_DIR}/kernelrw.c"
++                "${PS4_JBC_SOURCE_DIR}/utils.c")
++set_source_files_properties(${JBC_SOURCES} PROPERTIES
++                            COMPILE_OPTIONS "-ffreestanding;-mno-red-zone")
++list(APPEND SOURCES ${JBC_SOURCES})
+ core_add_library(ps4support)
+diff --git a/xbmc/platform/ps4/PS4MediaAccess.cpp b/xbmc/platform/ps4/PS4MediaAccess.cpp
+new file mode 100644
+--- /dev/null
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -0,0 +1,61 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#include <cerrno>
++#include <cstdio>
++#include <dirent.h>
++#include <initializer_list>
++#include <sys/stat.h>
++#include <orbis/libkernel.h>
++#include <orbis/SystemService.h>
++
++extern "C" int jbc_mount_in_sandbox(const char* systemPath, const char* name);
++
++extern "C" void PS4MountMedia(void)
++{
++  (void)mkdir("/data/kodi", 0777);
++  FILE* log = fopen("/data/kodi/media-access.log", "w");
++  DIR* root = opendir("/mnt");
++  if (root)
++  {
++    closedir(root);
++    if (log) fprintf(log, "/mnt already accessible\n");
++  }
++  else
++  {
++    if (log) { fprintf(log, "before libjbc mount /mnt errno=%d\n", errno); fflush(log); }
++    // Temporarily elevate inside libjbc, mount host /mnt into the sandbox,
++    // then restore credentials. Keep /app0 and /data pointing at app paths.
++    const int result = jbc_mount_in_sandbox("/mnt", "mnt");
++    if (log) { fprintf(log, "libjbc mount /mnt result=%d\n", result); fflush(log); }
++  }
++  for (const char* path : {"/mnt", "/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
++  {
++    errno = 0;
++    DIR* dir = opendir(path);
++    const int error = errno;
++    if (log) fprintf(log, "%s accessible=%d errno=%d\n", path, dir != nullptr, error);
++    if (dir) closedir(dir);
++  }
++  if (log) fclose(log);
++}
++
++extern "C" void PS4ShutdownStage(const char* stage)
++{
++  FILE* log = fopen("/data/kodi/shutdown.log", "a");
++  if (log) { fprintf(log, "%s\n", stage); fclose(log); }
++}
++
++extern "C" void PS4ExitToShell(int status)
++{
++  // Returning from main reaches musl's forbidden exit syscall (SIGSYS).
++  // Kodi has already saved settings and completed its normal cleanup here.
++  const int module = sceKernelLoadStartModule(
++      "/system/common/lib/libSceSystemService.sprx", 0, nullptr, 0, nullptr, nullptr);
++  char message[128];
++  snprintf(message, sizeof(message), "exit status=%d system-service=0x%x", status, module);
++  PS4ShutdownStage(message);
++  const int result = sceSystemServiceLoadExec("exit", nullptr);
++  snprintf(message, sizeof(message), "LoadExec returned=0x%x; waiting for shell", result);
++  PS4ShutdownStage(message);
++  // The request may complete asynchronously. Never fall through to libc exit.
++  for (;;) sceKernelUsleep(100000);
++}
