@@ -35,11 +35,10 @@ TITLE="${TITLE:-KODI}"
 VERSION="${VERSION:-0.0.1}"
 CATEGORY="${CATEGORY:-gd}"
 
-# param.sfo stores APP_VER/VERSION as Utf8 with maxsize 8.  The SDK tool
-# prints an error but still returns 0 when the value does not fit, which
-# produces a package the console rejects as damaged.
-if (( ${#VERSION} > 8 )); then
-  echo "ERROR: VERSION must be at most 8 characters for param.sfo (got '${VERSION}')" >&2
+# Console metadata requires NN.NN, independently of the source SemVer label.
+SFO_VERSION="${SFO_VERSION:-01.03}"
+if [[ ! "$SFO_VERSION" =~ ^[0-9]{2}\.[0-9]{2}$ ]]; then
+  echo "ERROR: SFO_VERSION must use NN.NN, got '$SFO_VERSION'" >&2
   exit 2
 fi
 SYSTEM_VER="${SYSTEM_VER:-0}"
@@ -193,7 +192,7 @@ copy_sample_file "sce_module/libSceFios2.prx" 905cf6b7c699eccb6b95291fc4dcaf5ce2
 SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_new "$SFO"
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" APP_TYPE --type Integer --maxsize 4 --value 1
-"$TOOLS/PkgTool.Core" sfo_setentry "$SFO" APP_VER --type Utf8 --maxsize 8 --value "$VERSION"
+"$TOOLS/PkgTool.Core" sfo_setentry "$SFO" APP_VER --type Utf8 --maxsize 8 --value "$SFO_VERSION"
 # ATTRIBUTE bit 29 (0x20000000) is the "supports HDR" flag the PS4 system
 # reads from param.sfo.  Without it the console refuses to expose the
 # BT2020/PQ capability and HDR stays unavailable to the app.
@@ -204,7 +203,7 @@ SFO="$STAGE/sce_sys/param.sfo"
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" SYSTEM_VER --type Integer --maxsize 4 --value "$SYSTEM_VER"
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" TITLE --type Utf8 --maxsize 128 --value "$TITLE"
 "$TOOLS/PkgTool.Core" sfo_setentry "$SFO" TITLE_ID --type Utf8 --maxsize 12 --value "$TITLE_ID"
-"$TOOLS/PkgTool.Core" sfo_setentry "$SFO" VERSION --type Utf8 --maxsize 8 --value "$VERSION"
+"$TOOLS/PkgTool.Core" sfo_setentry "$SFO" VERSION --type Utf8 --maxsize 8 --value "$SFO_VERSION"
 
 # sfo_setentry returns 0 even when it rejects an oversized value.  Verify the
 # mandatory version fields before building the PKG.

@@ -1,0 +1,152 @@
+diff --git a/xbmc/platform/ps4/PS4MediaAccess.cpp b/xbmc/platform/ps4/PS4MediaAccess.cpp
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -13,41 +13,55 @@
+ 
+ extern "C" int jbc_mount_in_sandbox(const char* systemPath, const char* name);
+ 
++extern "C" int jbc_unmount_in_sandbox(const char* name);
++
++namespace
++{
++struct MediaMount
++{
++  const char* source;
++  const char* name;
++  const char* alias;
++  bool owned;
++};
++MediaMount mounts[] = {{"/mnt/disc", "disc", "/disc", false},
++                       {"/mnt/usb0", "usb0", "/usb0", false},
++                       {"/mnt/usb1", "usb1", "/usb1", false}};
++}
++
+ extern "C" void PS4MountMedia(void)
+ {
+   (void)mkdir("/data/kodi", 0777);
+   FILE* log = fopen("/data/kodi/media-access.log", "w");
+-  DIR* root = opendir("/mnt");
+-  if (root)
++  // Never mount /mnt into its own descendant sandbox. Besides masking
++  // nested mounts this introduces a cycle for shell storage enumeration.
++  DIR* legacy = opendir("/mnt");
++  if (legacy)
+   {
+-    closedir(root);
+-    if (log) fprintf(log, "/mnt already accessible\n");
++    closedir(legacy);
++    const int result = jbc_unmount_in_sandbox("mnt");
++    if (log) { fprintf(log, "remove legacy parent mount result=%d\n", result); fflush(log); }
+   }
+-  else
++  for (auto& mount : mounts)
+   {
+-    if (log) { fprintf(log, "before libjbc mount /mnt errno=%d\n", errno); fflush(log); }
+-    // Temporarily elevate inside libjbc, mount host /mnt into the sandbox,
+-    // then restore credentials. Keep /app0 and /data pointing at app paths.
+-    const int result = jbc_mount_in_sandbox("/mnt", "mnt");
+-    if (log) { fprintf(log, "libjbc mount /mnt result=%d\n", result); fflush(log); }
+-  }
+-  // Mount the optical filesystem itself: parent nullfs mounts need not
+-  // expose the contents of a nested mount. This alias preserves /app0.
+-  DIR* disc = opendir("/disc");
+-  if (disc) closedir(disc);
+-  else
+-  {
+-    const int result = jbc_mount_in_sandbox("/mnt/disc", "disc");
+-    if (log) { fprintf(log, "direct optical mount /disc result=%d\n", result); fflush(log); }
++    DIR* previous = opendir(mount.alias);
++    if (previous)
++    {
++      closedir(previous);
++      const int result = jbc_unmount_in_sandbox(mount.name);
++      if (log) fprintf(log, "remove previous %s result=%d\n", mount.alias, result);
++    }
++    const int result = jbc_mount_in_sandbox(mount.source, mount.name);
++    mount.owned = result == 0;
++    if (log) { fprintf(log, "mount %s -> %s result=%d\n", mount.source, mount.alias, result); fflush(log); }
+   }
+   const int rootResult = PS4EnableMediaRoot();
+   if (log) { fprintf(log, "media root credentials result=%d\n", rootResult); fflush(log); }
+-  for (const char* path : {"/mnt", "/mnt/disc", "/disc", "/mnt/usb0", "/mnt/usb1"})
++  for (const auto& mount : mounts)
+   {
+     errno = 0;
+-    DIR* dir = opendir(path);
+-    const int error = errno;
+-    if (log) fprintf(log, "%s accessible=%d errno=%d\n", path, dir != nullptr, error);
++    DIR* dir = opendir(mount.alias);
++    if (log) fprintf(log, "%s accessible=%d errno=%d\n", mount.alias, dir != nullptr, errno);
+     if (dir)
+     {
+       unsigned count = 0;
+@@ -57,7 +71,7 @@
+         if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+         ++count;
+       }
+-      if (log) fprintf(log, "%s entries=%u readdir_errno=%d\n", path, count, errno);
++      if (log) fprintf(log, "%s entries=%u readdir_errno=%d\n", mount.alias, count, errno);
+       closedir(dir);
+     }
+   }
+@@ -74,6 +88,17 @@
+ {
+   // Returning from main reaches musl's forbidden exit syscall (SIGSYS).
+   // Kodi has already saved settings and completed its normal cleanup here.
++  // Kodi has closed its files. Remove owned nullfs mounts before the shell
++  // tears down this sandbox, while credentials still allow media access.
++  for (auto& mount : mounts)
++  {
++    if (!mount.owned) continue;
++    const int result = jbc_unmount_in_sandbox(mount.name);
++    char message[128];
++    snprintf(message, sizeof(message), "unmount %s result=%d", mount.alias, result);
++    PS4ShutdownStage(message);
++    if (!result) mount.owned = false;
++  }
+   const int restore = PS4RestoreMediaRoot();
+   char credentials[64];
+   snprintf(credentials, sizeof(credentials), "restore credentials result=%d", restore);
+diff --git a/xbmc/platform/posix/PosixMountProvider.cpp b/xbmc/platform/posix/PosixMountProvider.cpp
+--- a/xbmc/platform/posix/PosixMountProvider.cpp
++++ b/xbmc/platform/posix/PosixMountProvider.cpp
+@@ -66,7 +66,7 @@
+ {
+ #if defined(__ORBIS__)
+   // Orbis has no mount command. Browse only directories exposed by the system.
+-  for (const char* path : {"/disc", "/mnt/disc", "/mnt/usb0", "/mnt/usb1"})
++  for (const char* path : {"/disc", "/usb0", "/usb1"})
+   {
+     DIR* directory = opendir(path);
+     if (!directory)
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -530,7 +530,7 @@
+ if(CMAKE_SYSTEM_NAME STREQUAL "Orbis")
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+-  target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0)
++  target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort)
+ endif()
+ unset(_MAIN_LIBRARIES)
+ 
+diff --git a/xbmc/platform/ps4/PlatformFreebsd.cpp b/xbmc/platform/ps4/PlatformFreebsd.cpp
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -947,6 +947,15 @@
+   PS4MemMapSnapshot("alloc-fail");
+ }
+ 
++extern "C" [[noreturn]] void __real_abort(void);
++extern "C" [[noreturn]] void __wrap_abort(void)
++{
++  // Capture the abort caller before the signal handler replaces the stack.
++  // Do not allocate or format through Kodi's logger on this failure path.
++  PS4CrashWrite("abort-request", 0, __builtin_return_address(0));
++  __real_abort();
++}
++
+ void InstallPS4CrashHandler()
+ {
+   /* Diagnostic switch: create /data/kodi/crash-handler over FTP (or set

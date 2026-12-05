@@ -1408,6 +1408,9 @@ void glShimPresent(void) {
 		    (AvailableFlexibleFn)(void*)&sceKernelAvailableFlexibleMemorySize;
 		if (availableFlexible(&flex_bytes) != 0)
 			flex_bytes = 0;
+		unsigned buffers_live = 0;
+		for (int bi = 0; bi < MAX_BUFFERS; bi++)
+			if (g.buffers[bi].used) buffers_live++;
 		size_t tex_bytes = 0;
 		for (int ti = 0; ti < MAX_TEXTURES; ti++)
 			if (g.textures[ti].used)
@@ -1417,7 +1420,7 @@ void glShimPresent(void) {
 		     "gpu %.2f frame %.2f max_frame %.2f ms (%.1f fps) draws/frame %.1f "
 		     "draw %.2f tex %.2f ms proc-cpu %.1f%% pending %d flips %llu (%.1f fps) "
 		     "flex=%lluMB tex=%zuKB gmem_used=%zuKB gmem_free=%zuKB gmem_total=%zuKB "
-		     "gmem_blocks=%zu",
+		     "gmem_blocks=%zu buffers=%u",
 		     (long long)wall.tv_sec, wall.tv_nsec / 1000000,
 		     perf_frames, cpu_ms, present_ms, submit_ms, wait_ms, prevflip_ms,
 		     flipsub_ms, flip_ms, gpu_ms, frame_ms,
@@ -1429,7 +1432,7 @@ void glShimPresent(void) {
 		     memalloc_used_bytes(&g.mem) / 1024,
 		     memalloc_free_bytes(&g.mem) / 1024,
 		     memalloc_total_bytes(&g.mem) / 1024,
-		     g.mem.mblocks.numelements);
+		     g.mem.mblocks.numelements, buffers_live);
 		if (g_cpu_stats < 0)
 			g_cpu_stats = (getenv("PS4_GL_CPU_STATS") != NULL ||
 				       access("/data/kodi/glshim-cpu-stats", F_OK) == 0);

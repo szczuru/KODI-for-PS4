@@ -60,7 +60,8 @@ Sources: [upstream port](https://github.com/washaka81/KODI-for-PS4/tree/73a57c3)
 
 ## Follow-up after console test
 
-The next console logs confirmed normal exit and discovery of the Polish add-on.
+The next console logs confirmed Kodi teardown and discovery of the Polish add-on;
+they did not establish that the console shell recovered normally.
 Polish was disabled because it was not in addon-manifest.xml; packaging now
 registers it as a required system resource, which also enables it in an existing
 profile. Memory status mixed direct total with flexible availability; it now
@@ -76,3 +77,33 @@ prove disc content was readable. A separate /disc mount now targets the optical
 filesystem directly. Root credentials are kept for media access while the
 application directory namespace is preserved; credentials are restored on exit.
 media-access.log now records directory entry counts and readdir errors.
+
+## Follow-up: exhausted buffers and shell hangs
+
+The subsequent console logs report `buffer: handle table exhausted capacity=2048`
+in both renderer logs. Font cache eviction uses libc++ steady_clock and a 1000 ms
+age limit. Disassembly of the shipped ELF shows steady_clock calling kernel
+clock_gettime with the Linux clock ID 1, whereas the Orbis monotonic clock ID is 4.
+The build now corrects only that function in chrono.cpp.o, with an explicit
+instruction-pattern check and idempotent application after SDK cache restore.
+Renderer performance logs include the live buffer count. A sustained console test
+must establish that buffers are recycled and keyboard/menu labels remain visible.
+
+Only the direct /disc mount exposed disc contents on console (six entries);
+/mnt/disc remained empty. Mounting the whole host /mnt into a sandbox under
+/mnt/sandbox also creates an ancestry cycle. Remove that parent mount and expose
+only /disc, /usb0 and /usb1; unmount owned aliases after Kodi closes its files and
+before restoring credentials and returning to the shell. This addresses a possible
+cause of shell storage enumeration and shutdown hangs, not a proven diagnosis.
+A fresh console restart is needed before testing to discard old runtime mounts.
+
+The installed PKG contained APP_VER and VERSION `0.1.2`. Console metadata now uses
+the required NN.NN format (`01.03`) independently of the source version and filename.
+Package properties and shell exit still require hardware verification.
+
+The controller-download crash log contains SIGABRT and only signal-handler frames.
+It does not establish a network cause. Linker wrapping of abort records the caller
+and a pre-signal backtrace to crash.log for the next failure.
+
+HEVC software decoding is present in FFmpeg. Hardware HEVC has not been implemented
+or validated; the experimental VideoDec2 route is H.264 only.
