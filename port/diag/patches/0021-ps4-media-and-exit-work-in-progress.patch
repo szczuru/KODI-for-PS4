@@ -55,7 +55,7 @@ diff --git a/xbmc/platform/ps4/CMakeLists.txt b/xbmc/platform/ps4/CMakeLists.txt
  endif()
  
 +if(NOT EXISTS "${PS4_JBC_SOURCE_DIR}/jailbreak.c")
-+  message(FATAL_ERROR "Run scripts/setup-libjbc.sh and set PS4_JBC_SOURCE_DIR")
++  message(FATAL_ERROR "Run scripts/fetch-libjbc.sh and set PS4_JBC_SOURCE_DIR")
 +endif()
 +set(JBC_SOURCES "${PS4_JBC_SOURCE_DIR}/jailbreak.c"
 +                "${PS4_JBC_SOURCE_DIR}/kernelrw.c"

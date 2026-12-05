@@ -3264,6 +3264,11 @@ static int draw_common(GLenum mode, GLint first, GLsizei count, GLenum type,
 			uint32_t v = ielem == 1 ? isrc[i]
 					 : (ielem == 2 ? ((const uint16_t*)isrc)[i]
 						       : ((const uint32_t*)isrc)[i]);
+			/* Reject an index that would wrap maxidx + 1 and escape the VBO. */
+			if (v == 0xFFFFFFFFu) {
+				shim_set_error(GL_INVALID_OPERATION);
+				return 0;
+			}
 			if (v > maxidx)
 				maxidx = v;
 		}

@@ -34,4 +34,4 @@ ada5ffabcc0e586ba9563df0c663cd3d09f3c5300c5ed3f9007b5bc087533eef  ./xbmc/platfor
 a4700bd7990473a887d09258732491e72746a466c990227b5c29cd16c154aac7  ./xbmc/platform/ps4/PS4MemCanary.cpp
 fb84127c636516c3d3278e3dea2544b67aee8af6d2ce36561eaf646bf0fb80c2  ./xbmc/platform/ps4/PS4MemCanary.h
 121f06a4cf94963f304929f680399a10ab93d99bc8258ecfa01cd6838549c96c  ./xbmc/platform/ps4/PS4Time.h
-2e1eacd05b0c544f19f4b8e8ba27ba8f732c357a292abd39f3b5919b5c3a0b7f  patches/0021-ps4-media-and-exit-work-in-progress.patch
+ca14ccb85387fd634443b56f3547b896040c27a1b67d8ce1e8c23cac2dd50c8f  patches/0021-ps4-media-and-exit-work-in-progress.patch

@@ -642,12 +642,15 @@ static void clearcolortarget_impl(
 
 	// set color const buffer
 	float* colorbuf = gnmCmdAllocInside(cmd, sizeof(float) * 4, 4);
-	assert(colorbuf);
+	if (!colorbuf)
+		return;
 	for (uint8_t i = 0; i < 4; i += 1) {
 		colorbuf[i] = clearvalue[i];
 	}
 
 	ClearDescSet* descset = gnmCmdAllocInside(cmd, sizeof(ClearDescSet), 4);
+	if (!descset)
+		return;
 	*descset = (ClearDescSet) {
 		.buf = gnmCreateConstBuffer(colorbuf, sizeof(float) * 4),
 	};
@@ -730,12 +733,15 @@ static void cleardepthtarget_impl(
 	// set color const buffer
 	// it's unused here since there aren't any color render targets bound
 	float* colorbuf = gnmCmdAllocInside(cmd, sizeof(float) * 4, 4);
-	assert(colorbuf);
+	if (!colorbuf)
+		return;
 	for (uint8_t i = 0; i < 4; i += 1) {
 		colorbuf[i] = 0.0;
 	}
 
 	ClearDescSet* descset = gnmCmdAllocInside(cmd, sizeof(ClearDescSet), 4);
+	if (!descset)
+		return;
 	*descset = (ClearDescSet) {
 		.buf = gnmCreateConstBuffer(colorbuf, sizeof(float) * 4),
 	};
