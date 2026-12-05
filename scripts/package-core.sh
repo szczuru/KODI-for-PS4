@@ -93,8 +93,14 @@ if [[ "${WITH_MEDIA:-1}" == "1" ]]; then
     04f036cd135f40e4069296d261e52ff8191b6d9c7b641e6c48ae79a298fa3192 \
     "$POLISH_ZIP" | sha256sum --check --status
   python3 -m zipfile -e "$POLISH_ZIP" "$STAGE/media/kodi/addons"
+  # FanFilm's Python dependencies are bundled from Kodi's official Piers
+  # repository. Install them offline so a PS4 TLS failure on a Kodi mirror
+  # cannot leave the add-on half-installed. The lock also pins every archive.
+  python3 "$ROOT_DIR/scripts/stage-python-addons.py" \
+    "$ROOT_DIR/packaging/python-addons.json" \
+    "$STAGE/media/kodi/addons" "$ROOT_DIR/build/python-addon-zips"
   # A merely discovered add-on is disabled by SyncInstalled. Register the
-  # bundled language like English, including migration of existing profiles.
+  # bundled resources and modules like English, including migration of existing profiles.
   python3 - "$STAGE/media/kodi/system/addon-manifest.xml" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -103,6 +109,12 @@ tree = ET.parse(path)
 root = tree.getroot()
 if not any(node.text == "resource.language.pl_pl" for node in root.findall("addon")):
     ET.SubElement(root, "addon").text = "resource.language.pl_pl"
+for addon in ("script.module.requests", "script.module.certifi", "script.module.chardet",
+              "script.module.idna", "script.module.urllib3", "script.module.future",
+              "script.module.inputstreamhelper", "script.module.myconnpy",
+              "script.module.six", "script.module.kodi-six", "script.module.pyqrcode"):
+    if not any(node.text == addon for node in root.findall("addon")):
+        ET.SubElement(root, "addon").text = addon
 tree.write(path, encoding="utf-8", xml_declaration=True)
 PY
 

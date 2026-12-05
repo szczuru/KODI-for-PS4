@@ -1,0 +1,112 @@
+diff --git a/xbmc/guilib/GUIFontCache.h b/xbmc/guilib/GUIFontCache.h
+--- a/xbmc/guilib/GUIFontCache.h
++++ b/xbmc/guilib/GUIFontCache.h
+@@ -231,6 +231,10 @@
+ #endif
+   BufferHandleType bufferHandle = BUFFER_HANDLE_INIT; // this is really a GLuint
+   size_t size = 0;
++#if defined(__ORBIS__)
++  // glshim snapshots client vertices at draw time; cached text needs no VBO.
++  std::shared_ptr<std::vector<SVertex>> cpuVertices;
++#endif
+   CVertexBuffer() : m_font(nullptr) {}
+   CVertexBuffer(BufferHandleType bufferHandle, size_t size, const CGUIFontTTF* font)
+     : bufferHandle(bufferHandle), size(size), m_font(font)
+@@ -243,10 +247,19 @@
+      * has been attached. If this should ever change, we'll need another support
+      * function in GUIFontTTFGL/DX to duplicate a buffer, given its handle. */
+     assert(other.bufferHandle == 0);
++#if defined(__ORBIS__)
++    cpuVertices = other.cpuVertices;
++#endif
+   }
+   CVertexBuffer& operator=(CVertexBuffer& other)
+   {
+     /* This is used with move-assignment semantics for initialising the object in the font cache */
++    if (this == &other)
++      return *this;
++    clear();
++#if defined(__ORBIS__)
++    cpuVertices = std::move(other.cpuVertices);
++#endif
+     assert(bufferHandle == 0);
+     bufferHandle = other.bufferHandle;
+     other.bufferHandle = 0;
+diff --git a/xbmc/guilib/GUIFontTTFGLES.cpp b/xbmc/guilib/GUIFontTTFGLES.cpp
+--- a/xbmc/guilib/GUIFontTTFGLES.cpp
++++ b/xbmc/guilib/GUIFontTTFGLES.cpp
+@@ -186,7 +186,12 @@
+ 
+     for (size_t i = 0; i < m_vertexTrans.size(); i++)
+     {
++#if defined(__ORBIS__)
++      if (!m_vertexTrans[i].m_vertexBuffer->cpuVertices ||
++          m_vertexTrans[i].m_vertexBuffer->cpuVertices->empty())
++#else
+       if (m_vertexTrans[i].m_vertexBuffer->bufferHandle == 0)
++#endif
+       {
+         continue;
+       }
+@@ -259,7 +264,16 @@
+       glUniformMatrix4fv(matrixUniformLoc, 1, GL_FALSE, matrix);
+ 
+       // Bind the buffer to the OpenGL context's GL_ARRAY_BUFFER binding point
++#if defined(__ORBIS__)
++      // glshim copies every enabled client attribute into the frame arena before
++      // returning from glDrawElements. The cache may safely release these later.
++      glBindBuffer(GL_ARRAY_BUFFER, 0);
++      const uintptr_t vertexBase = reinterpret_cast<uintptr_t>(
++          m_vertexTrans[i].m_vertexBuffer->cpuVertices->data());
++#else
+       glBindBuffer(GL_ARRAY_BUFFER, m_vertexTrans[i].m_vertexBuffer->bufferHandle);
++      const uintptr_t vertexBase = 0;
++#endif
+ 
+       // Do the actual drawing operation, split into groups of characters no
+       // larger than the pre-determined size of the element array
+@@ -273,13 +287,13 @@
+         // object bound to GL_ARRAY_BUFFER
+         glVertexAttribPointer(
+             posLoc, 3, GL_FLOAT, GL_FALSE, sizeof(SVertex),
+-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, x)));
++            reinterpret_cast<GLvoid*>(vertexBase + character * sizeof(SVertex) * 4 + offsetof(SVertex, x)));
+         glVertexAttribPointer(
+             colLoc, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SVertex),
+-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, r)));
++            reinterpret_cast<GLvoid*>(vertexBase + character * sizeof(SVertex) * 4 + offsetof(SVertex, r)));
+         glVertexAttribPointer(
+             tex0Loc, 2, GL_FLOAT, GL_FALSE, sizeof(SVertex),
+-            reinterpret_cast<GLvoid*>(character * sizeof(SVertex) * 4 + offsetof(SVertex, u)));
++            reinterpret_cast<GLvoid*>(vertexBase + character * sizeof(SVertex) * 4 + offsetof(SVertex, u)));
+ 
+         glDrawElements(GL_TRIANGLES, 6 * count, GL_UNSIGNED_SHORT, 0);
+         CRenderSystemBase::m_GUIElementCount++;
+@@ -306,6 +320,11 @@
+ CVertexBuffer CGUIFontTTFGLES::CreateVertexBuffer(const std::vector<SVertex>& vertices) const
+ {
+   assert(vertices.size() % 4 == 0);
++#if defined(__ORBIS__)
++  CVertexBuffer result(0, vertices.size() / 4, this);
++  result.cpuVertices = std::make_shared<std::vector<SVertex>>(vertices);
++  return result;
++#else
+   GLuint bufferHandle = 0;
+ 
+   // Do not create empty buffers, leave buffer as 0, it will be ignored in drawing stage
+@@ -325,10 +344,15 @@
+   }
+ 
+   return CVertexBuffer(bufferHandle, vertices.size() / 4, this);
++#endif
+ }
+ 
+ void CGUIFontTTFGLES::DestroyVertexBuffer(CVertexBuffer& buffer) const
+ {
++#if defined(__ORBIS__)
++  buffer.cpuVertices.reset();
++  buffer.size = 0;
++#endif
+   if (buffer.bufferHandle != 0)
+   {
+     // Release the buffer name for reuse
