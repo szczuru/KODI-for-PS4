@@ -24,3 +24,6 @@ void PS4MemCanaryLog(const char* tag);
  * while fullscreen video plays; the H.264 decoder then cannot allocate its
  * frame buffers.  This is a pressure-only path (flex < 192 MB). */
 void PS4MemoryReleaseForPlayback();
+
+// Consume worker cleanup requests on the GUI thread before shutdown.
+void PS4MemoryProcessPendingRelease();

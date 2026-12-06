@@ -1,0 +1,14 @@
+diff --git a/xbmc/application/Application.cpp b/xbmc/application/Application.cpp
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -2560,6 +2560,10 @@
+   CServiceBroker::GetAppMessenger()->ProcessMessages();
+   if (m_bStop) return; //we're done, everything has been unloaded
+ 
++#if defined(TARGET_PS4)
++  PS4MemoryProcessPendingRelease();
++#endif
++
+   // the main loop reaches this with no GUI message handler suspended on the stack, which
+   // is what a deferred skin reload is waiting for
+   GetComponent<CApplicationSkinHandling>()->ProcessPendingSkinReload();

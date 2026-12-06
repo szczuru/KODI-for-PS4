@@ -107,3 +107,26 @@ and a pre-signal backtrace to crash.log for the next failure.
 
 HEVC software decoding is present in FFmpeg. Hardware HEVC has not been implemented
 or validated; the experimental VideoDec2 route is H.264 only.
+
+## Review of 31c61b7 through f061031 (2026-12-06)
+
+- f781837 attempted to patch an overlay-only file before overlays were copied;
+  the run failed before compilation. 84640ee removed that patch but temporarily
+  left its series entry. f061031 corrected the overlay and series; its CI passed.
+- f061031 introduced a blocking worker-to-GUI SendMsg. Application::Stop sets
+  the stop flag, joins JobManager workers, and only then cleans messenger queues.
+  A worker waiting for an unprocessed GUI callback can therefore block shutdown.
+  Replace this with a coalesced atomic request consumed by the live GUI loop
+  after its stop check. There are no callback payload lifetimes or worker waits.
+- 31c61b7 removes per-label GPU buffer handles; the reported console log shows
+  buffers=1, supporting that part of the change. It retains geometry in the CPU
+  font cache and does not bound that cache or solve the separate flexible-memory
+  pressure during repository loading. Visual correctness still needs console
+  verification, including video subtitles and repeated keyboard use.
+- Bundling Python modules is a download workaround, not a TLS fix or a port of
+  InputStream Adaptive. The installer still rejects jobs below 64 MB flexible
+  memory. An asynchronous cleanup request can help a subsequent attempt but
+  does not guarantee that the current install will have enough memory.
+
+This review fixes the shutdown wait cycle, not every possible shell hang.
+No current console log files were present at the previously supplied local path.

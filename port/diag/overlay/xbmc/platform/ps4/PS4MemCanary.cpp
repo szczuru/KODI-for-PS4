@@ -20,6 +20,7 @@
 #include "utils/MemUtils.h"
 #include "utils/log.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -35,6 +36,7 @@
 
 namespace
 {
+std::atomic<bool> g_releaseRequested{false};
 int g_memFd = -1;
 bool g_memEnabled = false;
 bool g_memStarted = false;
@@ -220,21 +222,16 @@ void PS4MemoryReleaseForPlayback()
   if (flexible >= 192ULL * 1024ULL * 1024ULL)
     return;
 
-  /* Home/TextureManager cleanup takes the graphics context and must run on
-   * the GUI thread. Add-on jobs run on workers, so synchronously dispatch the
-   * cleanup while the GUI event loop remains free to service this callback. */
+  // Workers must never wait for the GUI: shutdown joins jobs before it
+  // drains messenger callbacks. Coalesce requests for the next GUI tick.
   const auto messenger = CServiceBroker::GetAppMessenger();
   if (!messenger)
     return;
   if (!messenger->IsGUIThread())
   {
-    PS4MemCanaryLog("playback-release-dispatch-gui");
-    CLog::Log(LOGINFO,
-              "PS4 memory: flex={} MB; dispatching cache release to GUI thread",
+    g_releaseRequested.store(true, std::memory_order_relaxed);
+    CLog::Log(LOGINFO, "PS4 memory: queued GUI cache release; flex={} MB",
               flexible / (1024ULL * 1024ULL));
-    KODI::MESSAGING::ThreadMessageCallback callback{
-        [](void*) { PS4MemoryReleaseForPlayback(); }, nullptr};
-    messenger->SendMsg(TMSG_CALLBACK, -1, -1, &callback);
     return;
   }
 
@@ -254,8 +251,16 @@ void PS4MemoryReleaseForPlayback()
   PS4MemCanaryLog("playback-release-after");
 }
 
+void PS4MemoryProcessPendingRelease()
+{
+  // Called only by the live GUI loop, after its shutdown check.
+  if (g_releaseRequested.exchange(false, std::memory_order_relaxed))
+    PS4MemoryReleaseForPlayback();
+}
+
 #else
 
+void PS4MemoryProcessPendingRelease() {}
 void PS4MemCanaryStart() {}
 void PS4MemCanaryLog(const char*) {}
 
