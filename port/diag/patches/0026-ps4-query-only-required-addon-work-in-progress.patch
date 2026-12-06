@@ -1,0 +1,42 @@
+diff --git a/xbmc/addons/AddonInstaller.cpp b/xbmc/addons/AddonInstaller.cpp
+--- a/xbmc/addons/AddonInstaller.cpp
++++ b/xbmc/addons/AddonInstaller.cpp
+@@ -1104,12 +1104,6 @@
+   if (ShouldCancel(0, totalSteps))
+     return false;
+ 
+-  /* The full repository catalog is only needed when a dependency is
+-   * missing.  Building it for every install parses all repositories and
+-   * their addon metadata, which is the 88 B alloc-fail seen under the
+-   * 395-channel load.  Create it on first use instead. */
+-  std::unique_ptr<CAddonRepos> addonRepos;
+-
+   // The first thing we do is install dependencies
+   for (auto it = deps.begin(); it != deps.end(); ++it)
+   {
+@@ -1157,17 +1151,14 @@
+           const std::string& parentRepoId =
+               m_addon->Origin().empty() && repo ? repo->ID() : m_addon->Origin();
+ 
+-          if (!addonRepos)
+-          {
+-            CLog::Log(LOGINFO,
+-                      "PS4 addon install: building CAddonRepos lazily for dependency {}",
+-                      addonID);
+-            addonRepos = std::make_unique<CAddonRepos>();
+-            if (!addonRepos->IsValid())
+-              return false;
+-          }
+-          if (!addonRepos->FindDependency(addonID, parentRepoId, dependencyToInstall,
+-                                          repoForDep))
++          // Query only this ID across repositories. Retaining every add-on's
++          // metadata here multiplies memory use during recursive installation.
++          CLog::Log(LOGINFO, "PS4 addon install: querying dependency {}", addonID);
++          CAddonRepos addonRepos(addonID);
++          if (!addonRepos.IsValid())
++            return false;
++          if (!addonRepos.FindDependency(addonID, parentRepoId, dependencyToInstall,
++                                         repoForDep))
+           {
+             CLog::Log(LOGERROR, "CAddonInstallJob[{}]: failed to find dependency {}", m_addon->ID(),
+                       addonID);

@@ -23,3 +23,4 @@
 0023-ps4-media-cleanup-abort-work-in-progress.patch
 0024-ps4-font-client-vertices-work-in-progress.patch
 0025-ps4-process-memory-requests-without-worker-wait-work-in-progress.patch
+0026-ps4-query-only-required-addon-work-in-progress.patch
