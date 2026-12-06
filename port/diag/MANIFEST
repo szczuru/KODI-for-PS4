@@ -27,7 +27,7 @@ ca14ccb85387fd634443b56f3547b896040c27a1b67d8ce1e8c23cac2dd50c8f  patches/0021-p
 de1c1ad7631225ff2b8a4e310546e938177d4c4027bff5ae876bd034c4b34065  patches/0022-ps4-font-memory-media-work-in-progress.patch
 f7f53273b208c6112d6ad6edeaa4f9d381f49891db1b35c2922419d5d5d54519  patches/0023-ps4-media-cleanup-abort-work-in-progress.patch
 7e578d18e8e3c705774c73116099ae54150084f22b2ee4ee991028e5a3476fd6  patches/0024-ps4-font-client-vertices-work-in-progress.patch
-48620b518ec0d90f9c3093667d679947443d97c3b6529a51ed9a9e93edbe8174  patches/0025-ps4-process-memory-requests-without-worker-wait.patch
+48620b518ec0d90f9c3093667d679947443d97c3b6529a51ed9a9e93edbe8174  patches/0025-ps4-process-memory-requests-without-worker-wait-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
