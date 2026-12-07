@@ -52,7 +52,7 @@ int main(int argc, char** argv)
   }
   const std::string text = std::string(50000, 'a') + " & <decoded> żółć";
   const std::string xml = "<?xml version='1.0'?><addons><!-- addon in comment -->"
-      "<addon id='test' name='A &amp; B'><requires><import addon='xbmc.python'/></requires>"
+      "<addon id='test' name='A &amp; B'><requires>\n  <import addon='xbmc.python'/>\n</requires>"
       "<extension><summary>" + std::string(50000, 'a') +
       " &amp; &lt;decoded&gt; <![CDATA[żółć]]></summary></extension></addon>"
       "<ignored><addon id='not-top-level'/></ignored><addon id='second'/></addons>";
@@ -68,6 +68,7 @@ int main(int argc, char** argv)
         assert(std::string(addon->FirstChildElement("extension")
                            ->FirstChildElement("summary")->GetText()) == text);
         assert(addon->FirstChildElement("requires")->FirstChildElement("import"));
+        assert(addon->FirstChildElement("requires")->GetText() == nullptr);
       }
     });
     parser.Parse(gzip ? Gzip(xml) : xml, gzip);

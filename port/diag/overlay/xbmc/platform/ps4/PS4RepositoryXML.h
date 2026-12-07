@@ -117,6 +117,14 @@ private:
     m_addonBytes += size;
   }
 
+  void DropIndentation()
+  {
+    auto* last = m_element ? m_element->LastChild() : nullptr;
+    if (last && last->ToText() && std::strspn(last->Value(), " \t\r\n") ==
+                                     std::strlen(last->Value()))
+      m_element->DeleteChild(last);
+  }
+
   // Never unwind C++ exceptions through Expat's C stack.
   template<class Function> static void Callback(void* context, Function function) noexcept
   {
@@ -148,6 +156,9 @@ private:
       }
       else if (self.m_element)
       {
+        // TinyXML2 skips indentation between child elements. Kodi uses a
+        // null GetText() to decide whether to descend into extension dirs.
+        self.DropIndentation();
         auto* child = self.m_doc.NewElement(name);
         self.m_element->InsertEndChild(child);
         self.m_element = child;
@@ -170,6 +181,7 @@ private:
     {
       if (self.m_element)
       {
+        self.DropIndentation();
         if (self.m_depth == 2)
         {
           self.m_consume(self.m_doc.RootElement());
