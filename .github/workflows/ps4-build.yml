@@ -40,7 +40,7 @@ jobs:
           python3 -m pip install Mako==1.3.10
           glslangValidator --version
       - name: Test streaming repository parser
-        run: bash scripts/test-repository-xml.sh
+        run: bash scripts/build-repository-expat.sh --host-tests
       - name: Restore build dependencies
         id: dependencies
         uses: actions/cache/restore@v4
