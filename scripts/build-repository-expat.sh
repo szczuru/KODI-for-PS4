@@ -15,8 +15,9 @@ else
   CMAKE_ARGS+=(-DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/ps4sdk-direct.cmake")
 fi
 STAMP="$DEPS/lib/ps4-repository-expat.commit"
-if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$COMMIT" &&
-      -f "$DEPS/lib/libexpat.a" && -f "$DEPS/include/expat.h" ]]; then
+KEY="$COMMIT-$(sha256sum "$ROOT/scripts/isolate-repository-expat.py" | cut -d' ' -f1)"
+if [[ -f "$STAMP" && "$(cat "$STAMP")" == "$KEY" &&
+      -f "$DEPS/lib/libps4repo-expat.a" && -f "$DEPS/include/ps4repo-expat.h" ]]; then
   exit 0
 fi
 git init -q "$WORK/source"
@@ -33,7 +34,9 @@ cmake -S "$WORK/source/expat" -B "$WORK/build" \
   -DEXPAT_WITH_LIBBSD=OFF
 cmake --build "$WORK/build" -j"${JOBS:-2}"
 cmake --install "$WORK/build"
-printf '%s\n' "$COMMIT" > "$STAMP"
+python3 "$ROOT/scripts/isolate-repository-expat.py" "$DEPS/lib/libexpat.a" \
+  "$DEPS/lib/libps4repo-expat.a" "$DEPS/include/ps4repo-expat.h"
+printf '%s\n' "$KEY" > "$STAMP"
 if [[ "$NATIVE_TEST" == 1 ]]; then
   curl -fsSL --retry 3 https://mirrors.kodi.tv/addons/piers/addons.xml.gz \
     -o "$WORK/addons.xml.gz"

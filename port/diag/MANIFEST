@@ -40,5 +40,5 @@ ada5ffabcc0e586ba9563df0c663cd3d09f3c5300c5ed3f9007b5bc087533eef  ./xbmc/platfor
 db29805b996c81fe4a9e1a9cba2d5aab2028682e3d0f3a6e3321ae77b3257bc8  ./xbmc/platform/ps4/PS4MemCanary.h
 121f06a4cf94963f304929f680399a10ab93d99bc8258ecfa01cd6838549c96c  ./xbmc/platform/ps4/PS4Time.h
 babe678c4ef07f10a0f33c140af1f4b49cce62b19a81fc0af1b1147922881117  patches/0026-ps4-query-only-required-addon-work-in-progress.patch
-c6634edd7e0da6c523eb9b7121bad17f93cf9288dc1fa104074cf511df5d0920  patches/0027-ps4-stream-repository-index-work-in-progress.patch
-e4ec7912d716b6b3fb00a2a400cffea1dd27c239f1c13aba1daaf6bd11a4c7dc  ./xbmc/platform/ps4/PS4RepositoryXML.h
+0c3ceb5e2166962739df290c2617aca56dbd3d7cef95a3dd957d49c60e918696  patches/0027-ps4-stream-repository-index-work-in-progress.patch
+720cf3f0cbb9841e3c983c124d0d623141f5c6f54c60f42c8a9efbdaec654161  ./xbmc/platform/ps4/PS4RepositoryXML.h

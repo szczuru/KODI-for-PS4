@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #pragma once
 
-#include <expat.h>
+#include <ps4repo-expat.h>
 #include <tinyxml2.h>
 #include <zlib.h>
 

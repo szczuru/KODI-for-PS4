@@ -90,7 +90,7 @@ diff --git a/CMakeLists.txt b/CMakeLists.txt
    # package-port builds these archives after configure and before linking.
    target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
    target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort)
-+  target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libexpat.a")
++  target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libps4repo-expat.a")
  endif()
  unset(_MAIN_LIBRARIES)
  
