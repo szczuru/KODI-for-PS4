@@ -32,13 +32,15 @@ jobs:
             libgif-dev libpng-dev libjpeg-dev liblzo2-dev libssl-dev zlib1g-dev \
             libgles-dev libegl-dev libfontconfig1-dev \
             autoconf automake libtool libtool-bin meson nasm bison flex gperf \
-            gettext unzip xz-utils
+            gettext unzip xz-utils libexpat1-dev libtinyxml2-dev
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
           curl -fL --retry 3 -o /tmp/libssl1.1.deb \
             http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
           sudo dpkg -i /tmp/libssl1.1.deb
           python3 -m pip install Mako==1.3.10
           glslangValidator --version
+      - name: Test streaming repository parser
+        run: bash scripts/test-repository-xml.sh
       - name: Restore build dependencies
         id: dependencies
         uses: actions/cache/restore@v4

@@ -363,6 +363,9 @@ else
 fi
 
 # --- Configure and build ---------------------------------------------------
+if [[ -f "$PORT_DIR/overlay/xbmc/platform/ps4/PS4RepositoryXML.h" ]]; then
+  bash "$ROOT_DIR/scripts/build-repository-expat.sh"
+fi
 if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]]; then
   log "configuring build tree at $BUILD_DIR"
   "$ROOT_DIR/scripts/configure-kodi-ps4.sh" "$BUILD_DIR"

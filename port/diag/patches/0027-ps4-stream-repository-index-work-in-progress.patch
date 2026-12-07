@@ -1,0 +1,96 @@
+diff --git a/xbmc/addons/Repository.cpp b/xbmc/addons/Repository.cpp
+--- a/xbmc/addons/Repository.cpp
++++ b/xbmc/addons/Repository.cpp
+@@ -7,6 +7,11 @@
+  */
+ 
+ #include "Repository.h"
++
++#if defined(__ORBIS__)
++#include "addons/addoninfo/AddonInfoBuilder.h"
++#include "platform/ps4/PS4RepositoryXML.h"
++#endif
+ 
+ #include "FileItem.h"
+ #include "ServiceBroker.h"
+@@ -209,6 +214,11 @@
+                              std::string const& digest,
+                              std::vector<AddonInfoPtr>& addons) noexcept
+ {
++#if defined(__ORBIS__)
++  const auto originalSize = addons.size();
++  try
++  {
++#endif
+   XFILE::CCurlFile http;
+ 
+   std::string response;
+@@ -228,6 +238,21 @@
+     }
+   }
+ 
++#if defined(__ORBIS__)
++  const bool gzip = URIUtils::HasExtension(repo.info, ".gz") ||
++      CMime::GetFileTypeFromMime(http.GetProperty(XFILE::FileProperty::MIME_TYPE)) ==
++          CMime::EFileType::FileTypeGZip;
++  PS4::RepositoryXML parser([&](const tinyxml2::XMLElement* element)
++  {
++    auto addon = CAddonInfoBuilder::Generate(element, repo);
++    if (addon)
++      addons.emplace_back(std::move(addon));
++  });
++  parser.Parse(response, gzip);
++  CLog::Log(LOGINFO, "PS4 repository: streamed {} ({} bytes), {} compatible addons",
++            CURL(repo.info).GetRedacted(), response.size(), addons.size() - originalSize);
++  return true;
++#else
+   if (URIUtils::HasExtension(repo.info, ".gz") ||
+       CMime::GetFileTypeFromMime(http.GetProperty(XFILE::FileProperty::MIME_TYPE)) ==
+           CMime::EFileType::FileTypeGZip)
+@@ -243,6 +268,19 @@
+   }
+ 
+   return CServiceBroker::GetAddonMgr().AddonsFromRepoXML(repo, response, addons);
++#endif
++#if defined(__ORBIS__)
++  }
++  catch (const std::exception& error)
++  {
++    // Never replace a valid database with a partially parsed index. FetchIndex
++    // is noexcept, so allocation failures must also become a failed update.
++    addons.resize(originalSize);
++    CLog::Log(LOGERROR, "PS4 repository: rejected {}: {}",
++              CURL(repo.info).GetRedacted(), error.what());
++    return false;
++  }
++#endif
+ }
+ 
+ CRepository::FetchStatus CRepository::FetchIfChanged(std::string_view oldChecksum,
+diff --git a/xbmc/addons/RepositoryUpdater.cpp b/xbmc/addons/RepositoryUpdater.cpp
+--- a/xbmc/addons/RepositoryUpdater.cpp
++++ b/xbmc/addons/RepositoryUpdater.cpp
+@@ -91,6 +91,12 @@
+ 
+ bool CRepositoryUpdateJob::DoWork()
+ {
++#if defined(__ORBIS__)
++  // Hold through the database commit, so indexes from separate repositories
++  // never accumulate in memory together. Workers do not wait on the GUI.
++  static std::mutex repositoryUpdateMutex;
++  std::lock_guard<std::mutex> repositoryUpdateLock(repositoryUpdateMutex);
++#endif
+ #if defined(TARGET_PS4)
+   PS4MemCanaryLog("repo-job-start");
+ #endif
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,6 +531,7 @@
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+   target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort)
++  target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libexpat.a")
+ endif()
+ unset(_MAIN_LIBRARIES)
+ 

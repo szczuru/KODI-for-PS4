@@ -130,3 +130,31 @@ or validated; the experimental VideoDec2 route is H.264 only.
 
 This review fixes the shutdown wait cycle, not every possible shell hang.
 No current console log files were present at the previously supplied local path.
+
+## Repository installation crash (2026-12-07)
+
+The new console backtrace matches the ELF from run 47640382385. The allocation
+of 8,396,800 bytes fails with 5 MiB flexible memory available. The call chain is
+`CZipFile::DecompressGzip -> CRepository::FetchIndex -> FetchIfChanged ->
+CRepositoryUpdateJob::DoWork`. The latest log does not report a TLS handshake
+failure. Direct memory availability does not satisfy this flexible-heap allocation.
+
+The official Piers index inspected locally expands from about 2 MB to 20,341,510
+bytes, containing 2,514 entries. The old path holds a growing expanded string,
+then an entire XML DOM plus parsed addon metadata. Concurrent repository jobs
+multiply that peak. The PS4 path now inflates into 16 KiB chunks and builds a DOM
+for one addon at a time, retaining the usual platform filtering and checksum
+verification. Update jobs are serialized through database commit. Malformed XML,
+truncated/corrupt gzip, DTDs, excessive sizes and allocation exceptions reject the
+update without replacing the existing repository database with partial results.
+Expat is pinned and cached separately; native sanitizer tests run before cross-build.
+
+FanFilm's current 2026.11.28.0 manifest requires `script.module.inputstreamhelper`,
+not `inputstream.adaptive`. The helper is Python; Adaptive is a separate native
+demuxer for DASH/HLS. The official repository has no PS4 binary. This port's SDK
+dlopen is stubbed, and PVR works through a statically linked addon entry point.
+Adaptive therefore needs a real PS4 build, Bento4 and a separate static entry-point
+registration alongside PVR (not a Linux binary or a false platform declaration).
+Widevine support is a separate problem; it is not supplied by this repository fix.
+InputStream Adaptive remains unported, and this fix still needs installation and
+playback verification on the console.
