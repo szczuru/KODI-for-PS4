@@ -242,10 +242,13 @@ void PS4MemoryReleaseForPlayback()
 
   if (CGUIComponent* gui = CServiceBroker::GetGUI())
   {
-    gui->GetLargeTextureManager().CleanupUnusedImages(true);
-    gui->GetTextureManager().FreeUnusedTextures(0);
-    if (CGUIWindow* home = gui->GetWindowManager().GetWindow(WINDOW_HOME))
-      home->FreeResources(true);
+    gui->GetLargeTextureManager().CleanupUnusedImages(false);
+    gui->GetTextureManager().FreeUnusedTextures(1000);
+    auto& windows = gui->GetWindowManager();
+    // Never destroy the controls currently being rendered (upstream 0.1.5).
+    if (windows.GetActiveWindow() != WINDOW_HOME)
+      if (CGUIWindow* home = windows.GetWindow(WINDOW_HOME))
+        home->FreeResources(true);
   }
 
   PS4MemCanaryLog("playback-release-after");

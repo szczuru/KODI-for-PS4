@@ -72,6 +72,8 @@ if [[ -x "$REPO_ROOT/scripts/build-pvr-iptvsimple.sh" ]]; then
   fi
 fi
 
+KODI_BUILD_DIR="$BUILD_DIR" bash "$REPO_ROOT/scripts/build-inputstream-adaptive.sh"
+
 log "3/4 building kodi-ps4"
 JOBS="$JOBS" "$REPO_ROOT/scripts/build-kodi-ps4.sh" "$BUILD_DIR" kodi
 

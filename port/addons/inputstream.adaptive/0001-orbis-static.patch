@@ -1,0 +1,64 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d9e7b20..cb8a699 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -94,6 +94,14 @@ get_property(DEPS_NAMES_LIST GLOBAL PROPERTY GlobalDepsNamesList)
+ list(APPEND DEPLIBS ${DEPS_NAMES_LIST})
+ 
+ build_addon(inputstream.adaptive ADP DEPLIBS)
++if(CMAKE_SYSTEM_NAME STREQUAL "Orbis")
++  # Isolate the header-only SDK's CAddonBase::m_interface from static PVR.
++  target_compile_definitions(inputstream.adaptive PRIVATE
++    kodi=ps4_isa_kodi
++    ADDON_Create=PS4ISA_ADDON_Create
++    ADDON_GetTypeVersion=PS4ISA_ADDON_GetTypeVersion
++    ADDON_GetTypeMinVersion=PS4ISA_ADDON_GetTypeMinVersion)
++endif()
+ 
+ if(NOT CMAKE_CROSSCOMPILING AND BUILD_TESTING)
+   list(APPEND CMAKE_CTEST_ARGUMENTS "-V")
+diff --git a/src/decrypters/CMakeLists.txt b/src/decrypters/CMakeLists.txt
+index 923c308..f47b614 100644
+--- a/src/decrypters/CMakeLists.txt
++++ b/src/decrypters/CMakeLists.txt
+@@ -19,7 +19,8 @@ set(HEADERS
+ add_dir_sources(SOURCES HEADERS)
+ 
+ add_subdirectory(clearkey)
+-if(NOT CORE_SYSTEM_NAME STREQUAL ios AND NOT CORE_SYSTEM_NAME STREQUAL darwin_embedded)
++if(NOT CORE_SYSTEM_NAME STREQUAL ios AND NOT CORE_SYSTEM_NAME STREQUAL darwin_embedded
++   AND NOT CMAKE_SYSTEM_NAME STREQUAL "Orbis")
+   if(CORE_SYSTEM_NAME STREQUAL android)
+     add_subdirectory(widevineandroid)
+   else()
+diff --git a/src/decrypters/DrmFactory.cpp b/src/decrypters/DrmFactory.cpp
+index 16f7fb3..4acd269 100644
+--- a/src/decrypters/DrmFactory.cpp
++++ b/src/decrypters/DrmFactory.cpp
+@@ -18,7 +18,7 @@
+ #if ANDROID
+ #include "widevineandroid/WVDecrypter.h"
+ #else
+-#ifndef TARGET_DARWIN_EMBEDDED
++#if !defined(TARGET_DARWIN_EMBEDDED) && !defined(__ORBIS__)
+ #include "widevine/WVDecrypter.h"
+ #endif
+ #endif
+@@ -114,7 +114,7 @@ std::shared_ptr<DRM::IDecrypter> DRM::FACTORY::GetDecrypter(STREAM_CRYPTO_KEY_SY
+     return std::make_shared<CWVDecrypterA>();
+ #else
+ // Darwin embedded are apple platforms different than MacOS (e.g. IOS)
+-#ifndef TARGET_DARWIN_EMBEDDED
++#if !defined(TARGET_DARWIN_EMBEDDED) && !defined(__ORBIS__)
+     return std::make_shared<CWVDecrypter>();
+ #endif
+ #endif
+@@ -140,7 +140,7 @@ std::vector<std::shared_ptr<DRM::IDecrypter>> DRM::FACTORY::GetDecrypters()
+   drms.emplace_back(std::make_shared<CWVDecrypterA>());
+ #else
+ // Darwin embedded are apple platforms different than MacOS (e.g. IOS)
+-#ifndef TARGET_DARWIN_EMBEDDED
++#if !defined(TARGET_DARWIN_EMBEDDED) && !defined(__ORBIS__)
+   drms.emplace_back(std::make_shared<CWVDecrypter>());
+ #endif
+ #endif

@@ -1,0 +1,499 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -541,9 +541,13 @@
+ if(CORE_PLATFORM_NAME STREQUAL "ps4" AND PS4_BUILTIN_PVR)
+   target_link_libraries(${APP_NAME_LC}
+     "-Wl,--whole-archive"
+-    "/tmp/kodi-deps-ps4/lib/pvr.iptvsimple.a"
++    "$ENV{DEPS_PS4}/lib/pvr.iptvsimple.a"
++    "$ENV{DEPS_PS4}/lib/inputstream.adaptive.a"
+     "-Wl,--no-whole-archive"
+-    "/tmp/kodi-deps-ps4/lib/libpugixml.a")
++    "$ENV{DEPS_PS4}/lib/libisa-mpegts.a"
++    "$ENV{DEPS_PS4}/lib/libisa-webm_parser.a"
++    "$ENV{DEPS_PS4}/lib/libap4.a"
++    "$ENV{DEPS_PS4}/lib/libpugixml.a")
+ endif()
+ 
+ if(${CORE_SYSTEM_NAME} MATCHES "windows")
+--- a/xbmc/addons/AddonInstaller.cpp
++++ b/xbmc/addons/AddonInstaller.cpp
+@@ -28,6 +28,7 @@
+ #include "favourites/FavouritesService.h"
+ #include "filesystem/Directory.h"
+ #include "filesystem/File.h"
++#include "filesystem/ZipManager.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIWindowManager.h" // for callback
+ #include "jobs/JobManager.h"
+@@ -792,6 +793,30 @@
+         if (CFile::Exists(package))
+         {
+           CFile::Delete(package);
++        }
++      }
++
++      // A repository without per-package hashes can leave a truncated ZIP in
++      // the cache after a cancelled download. Retry it in this same install.
++      if (CFile::Exists(package))
++      {
++        const CURL cachedArchive = URIUtils::CreateArchivePath("zip", CURL(package), "");
++        CFileItemList entries;
++        AddonPtr cachedAddon;
++        if (!CDirectory::GetDirectory(cachedArchive, entries, "", DIR_FLAG_DEFAULTS) ||
++            entries.Size() != 1 || !entries[0]->IsFolder() ||
++            !CServiceBroker::GetAddonMgr().LoadAddonDescription(entries[0]->GetPath(), cachedAddon) ||
++            cachedAddon->ID() != m_addon->ID() || cachedAddon->Version() != m_addon->Version())
++        {
++          CLog::Log(LOGWARNING, "CAddonInstallJob[{}]: discarding invalid cached ZIP; redownloading",
++                    m_addon->ID());
++          g_ZipManager.release(cachedArchive.Get());
++          db.RemovePackage(package);
++          if (!CFile::Delete(package))
++          {
++            ReportInstallError(m_addon->ID(), URIUtils::GetFileName(package));
++            return false;
++          }
+         }
+       }
+ 
+--- a/xbmc/addons/binary-addons/AddonDll.cpp
++++ b/xbmc/addons/binary-addons/AddonDll.cpp
+@@ -152,11 +152,11 @@
+ #if defined(TARGET_PS4)
+   /* The PS4 SDK dlopen() is a stub.  pvr.iptvsimple is linked into the
+    * executable, so use its ADDON_* entry points directly. */
+-  if (ID() == "pvr.iptvsimple")
++  if (ID() == "pvr.iptvsimple" || ID() == "inputstream.adaptive")
+   {
+     CLog::Log(LOGINFO, "ADDON: {} linked as built-in (dlopen unavailable)", ID());
+     m_pDll = std::make_unique<DllAddon>();
+-    m_pDll->SetBuiltinFunctions();
++    m_pDll->SetBuiltinFunctions(ID() == "inputstream.adaptive");
+     return true;
+   }
+ #endif
+--- a/xbmc/addons/binary-addons/DllAddon.h
++++ b/xbmc/addons/binary-addons/DllAddon.h
+@@ -17,6 +17,9 @@
+  * linked into the executable and these C entry points are referenced
+  * directly. */
+ extern "C" {
++ADDON_STATUS PS4ISA_ADDON_Create(void* addonInterface);
++const char* PS4ISA_ADDON_GetTypeVersion(int type);
++const char* PS4ISA_ADDON_GetTypeMinVersion(int type);
+ ADDON_STATUS ADDON_Create(void* addonInterface);
+ const char* ADDON_GetTypeVersion(int type);
+ const char* ADDON_GetTypeMinVersion(int type);
+@@ -36,11 +39,11 @@
+ {
+ #if defined(TARGET_PS4)
+ public:
+-  void SetBuiltinFunctions()
++  void SetBuiltinFunctions(bool adaptive)
+   {
+-    m_Create = &ADDON_Create;
+-    m_GetAddonTypeVersion = &ADDON_GetTypeVersion;
+-    m_GetAddonTypeMinVersion = &ADDON_GetTypeMinVersion;
++    m_Create = adaptive ? &PS4ISA_ADDON_Create : &ADDON_Create;
++    m_GetAddonTypeVersion = adaptive ? &PS4ISA_ADDON_GetTypeVersion : &ADDON_GetTypeVersion;
++    m_GetAddonTypeMinVersion = adaptive ? &PS4ISA_ADDON_GetTypeMinVersion : &ADDON_GetTypeMinVersion;
+   }
+ #endif
+ 
+--- a/xbmc/filesystem/CurlFile.cpp
++++ b/xbmc/filesystem/CurlFile.cpp
+@@ -2029,7 +2029,7 @@
+    * in one segment.  P-256 is safe: the ADX/BMI2 dispatch is neutralized
+    * at packaging for the PS4 Jaguar. */
+   const CURLcode curvesResult =
+-      g_curlInterface.easy_setopt(h, CURLOPT_SSL_EC_CURVES, "X25519:P-256");
++      g_curlInterface.easy_setopt(h, CURLOPT_SSL_EC_CURVES, "X25519:P-256:P-384:P-521");
+   static std::atomic<bool> curvesLogged{false};
+   if (!curvesLogged.exchange(true))
+     CLog::Log(LOGINFO, "PS4TLS curves option result={} ({})", static_cast<int>(curvesResult),
+--- a/xbmc/filesystem/ZipManager.cpp
++++ b/xbmc/filesystem/ZipManager.cpp
+@@ -32,11 +32,33 @@
+ 
+ CZipManager::~CZipManager() = default;
+ 
++std::string CZipManager::GetArchivePath(const CURL& url)
++{
++  /* CreateArchivePath stores the archive path in the hostname.  Depending on
++   * the caller the hostname can arrive URL-encoded (spaces, /), so accept
++   * the raw path first and retry with the decoded form before failing. */
++  const std::string raw = url.GetHostName();
++  if (raw.empty())
++    return raw;
++
++  struct __stat64 statData = {};
++  if (CFile::Stat(raw, &statData) == 0)
++    return raw;
++
++  const std::string decoded = CURL::Decode(raw);
++  if (decoded != raw && CFile::Stat(decoded, &statData) == 0)
++    return decoded;
++
++  return raw;
++}
++
+ bool CZipManager::GetZipList(const CURL& url, std::vector<SZipEntry>& items)
+ {
++  std::lock_guard<std::recursive_mutex> lock(m_mutex);
++
+   struct __stat64 m_StatData = {};
+ 
+-  const std::string strFile = url.GetHostName();
++  const std::string strFile = GetArchivePath(url);
+   if (CFile::Stat(strFile, &m_StatData))
+   {
+     CLog::LogF(LOGERROR, "Failed to stat file {}", url.GetRedacted());
+@@ -276,7 +298,9 @@
+ 
+ bool CZipManager::GetZipEntry(const CURL& url, SZipEntry& item)
+ {
+-  const std::string& strFile = url.GetHostName();
++  std::lock_guard<std::recursive_mutex> lock(m_mutex);
++
++  const std::string strFile = GetArchivePath(url);
+ 
+   std::map<std::string, std::vector<SZipEntry> >::iterator it = mZipMap.find(strFile);
+   std::vector<SZipEntry> items;
+@@ -303,12 +327,16 @@
+ 
+ bool CZipManager::ExtractArchive(const std::string& strArchive, const std::string& strPath)
+ {
++  std::lock_guard<std::recursive_mutex> lock(m_mutex);
++
+   const CURL pathToUrl(strArchive);
+   return ExtractArchive(pathToUrl, strPath);
+ }
+ 
+ bool CZipManager::ExtractArchive(const CURL& archive, const std::string& strPath)
+ {
++  std::lock_guard<std::recursive_mutex> lock(m_mutex);
++
+   std::vector<SZipEntry> entry;
+   CURL url = URIUtils::CreateArchivePath("zip", archive);
+   GetZipList(url, entry);
+@@ -364,6 +392,8 @@
+ 
+ void CZipManager::release(const std::string& strPath)
+ {
++  std::lock_guard<std::recursive_mutex> lock(m_mutex);
++
+   CURL url(strPath);
+   std::map<std::string, std::vector<SZipEntry> >::iterator it= mZipMap.find(url.GetHostName());
+   if (it != mZipMap.end())
+--- a/xbmc/filesystem/ZipManager.h
++++ b/xbmc/filesystem/ZipManager.h
+@@ -11,6 +11,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <map>
++#include <mutex>
+ #include <string>
+ #include <vector>
+ 
+@@ -80,6 +81,12 @@
+   static void ParseZip64ExtraField(const char* buf, uint16_t length, SZipEntry& info);
+ 
+ private:
++  std::string GetArchivePath(const CURL& url);
++
++  /* The zip cache is process-wide (g_ZipManager) and is touched from the
++   * GUI, add-on installer and Python threads.  Recursive because
++   * GetZipEntry/ExtractArchive call GetZipList on the same thread. */
++  mutable std::recursive_mutex m_mutex;
+   std::map<std::string,std::vector<SZipEntry> > mZipMap;
+   std::map<std::string, int64_t> mZipDate;
+ 
+--- a/xbmc/guilib/GUIFont.cpp
++++ b/xbmc/guilib/GUIFont.cpp
+@@ -335,6 +335,14 @@
+   return m_font->GetFontHeight() / m_origHeight;
+ }
+ 
++void CGUIFont::PreloadText(std::span<const character_t> text)
++{
++  if (!m_font)
++    return;
++
++  m_font->PreloadText(text);
++}
++
+ void CGUIFont::Begin()
+ {
+   if (!m_font)
+--- a/xbmc/guilib/GUIFont.h
++++ b/xbmc/guilib/GUIFont.h
+@@ -144,6 +144,8 @@
+     DrawTextInternal(x, y, colors, shadowColor, text, alignment, maxPixelWidth, false);
+   }
+ 
++  void PreloadText(std::span<const character_t> text);
++
+   void DrawScrollingText(float x,
+                          float y,
+                          std::span<const KODI::UTILS::COLOR::Color> colors,
+--- a/xbmc/guilib/GUIFontCache.h
++++ b/xbmc/guilib/GUIFontCache.h
+@@ -234,6 +234,7 @@
+ #if defined(__ORBIS__)
+   // glshim snapshots client vertices at draw time; cached text needs no VBO.
+   std::shared_ptr<std::vector<SVertex>> cpuVertices;
++  std::shared_ptr<float> cpuTextureScaleY;
+ #endif
+   CVertexBuffer() : m_font(nullptr) {}
+   CVertexBuffer(BufferHandleType bufferHandle, size_t size, const CGUIFontTTF* font)
+@@ -249,6 +250,7 @@
+     assert(other.bufferHandle == 0);
+ #if defined(__ORBIS__)
+     cpuVertices = other.cpuVertices;
++    cpuTextureScaleY = other.cpuTextureScaleY;
+ #endif
+   }
+   CVertexBuffer& operator=(CVertexBuffer& other)
+@@ -259,6 +261,7 @@
+     clear();
+ #if defined(__ORBIS__)
+     cpuVertices = std::move(other.cpuVertices);
++    cpuTextureScaleY = std::move(other.cpuTextureScaleY);
+ #endif
+     assert(bufferHandle == 0);
+     bufferHandle = other.bufferHandle;
+--- a/xbmc/guilib/GUIFontTTF.cpp
++++ b/xbmc/guilib/GUIFontTTF.cpp
+@@ -924,6 +924,21 @@
+   return glyphs;
+ }
+ 
++void CGUIFontTTF::PreloadText(std::span<const character_t> text)
++{
++  if (text.empty())
++    return;
++
++  /* Shape and cache every glyph before the caller starts a Begin/End block.
++   * CacheCharacter may grow the atlas; doing it now means the growth is
++   * complete before any vertex of this text is built.  The ellipsis is
++   * requested later by truncated layouts, so cache it too. */
++  const std::vector<Glyph> glyphs = GetHarfBuzzShapedGlyphs(text);
++  for (const Glyph& glyph : glyphs)
++    GetCharacter(text[glyph.m_glyphInfo.cluster], glyph.m_glyphInfo.codepoint);
++  GetCharacter(L'.', 0);
++}
++
+ CGUIFontTTF::Character* CGUIFontTTF::GetCharacter(character_t chr, FT_UInt glyphIndex)
+ {
+   const wchar_t letter = static_cast<wchar_t>(chr & 0xffff);
+--- a/xbmc/guilib/GUIFontTTF.h
++++ b/xbmc/guilib/GUIFontTTF.h
+@@ -176,6 +176,7 @@
+ 
+   // Stuff for pre-rendering for speed
+   Character* GetCharacter(character_t letter, FT_UInt glyphIndex);
++  void PreloadText(std::span<const character_t> text);
+   bool CacheCharacter(FT_UInt glyphIndex, uint32_t style, Character* ch);
+   void RenderCharacter(CGraphicContext& context,
+                        float posX,
+--- a/xbmc/guilib/GUIFontTTFGLES.cpp
++++ b/xbmc/guilib/GUIFontTTFGLES.cpp
+@@ -267,6 +267,15 @@
+ #if defined(__ORBIS__)
+       // glshim copies every enabled client attribute into the frame arena before
+       // returning from glDrawElements. The cache may safely release these later.
++      const auto* cached = m_vertexTrans[i].m_vertexBuffer;
++      if (cached->cpuTextureScaleY && *cached->cpuTextureScaleY > 0.0f &&
++          *cached->cpuTextureScaleY != m_textureScaleY)
++      {
++        const float ratio = m_textureScaleY / *cached->cpuTextureScaleY;
++        for (SVertex& vertex : *cached->cpuVertices)
++          vertex.v *= ratio;
++        *cached->cpuTextureScaleY = m_textureScaleY;
++      }
+       glBindBuffer(GL_ARRAY_BUFFER, 0);
+       const uintptr_t vertexBase = reinterpret_cast<uintptr_t>(
+           m_vertexTrans[i].m_vertexBuffer->cpuVertices->data());
+@@ -323,6 +332,7 @@
+ #if defined(__ORBIS__)
+   CVertexBuffer result(0, vertices.size() / 4, this);
+   result.cpuVertices = std::make_shared<std::vector<SVertex>>(vertices);
++  result.cpuTextureScaleY = std::make_shared<float>(m_textureScaleY);
+   return result;
+ #else
+   GLuint bufferHandle = 0;
+@@ -351,6 +361,7 @@
+ {
+ #if defined(__ORBIS__)
+   buffer.cpuVertices.reset();
++  buffer.cpuTextureScaleY.reset();
+   buffer.size = 0;
+ #endif
+   if (buffer.bufferHandle != 0)
+@@ -363,6 +374,10 @@
+ 
+ std::unique_ptr<CTexture> CGUIFontTTFGLES::ReallocTexture(unsigned int& newHeight)
+ {
++#if defined(__ORBIS__)
++  if (m_textureHeight == 0)
++    newHeight = std::max(newHeight, 512u);
++#endif
+   newHeight = CTexture::PadPow2(newHeight);
+ 
+   std::unique_ptr<CTexture> newTexture =
+@@ -374,10 +389,23 @@
+     return nullptr;
+   }
+ 
++  const float oldScaleY = m_textureScaleY;
+   m_textureHeight = newTexture->GetHeight();
+   m_textureScaleY = 1.0f / m_textureHeight;
+   m_textureWidth = newTexture->GetWidth();
+   m_textureScaleX = 1.0f / m_textureWidth;
++#if defined(__ORBIS__)
++  // Pixel rows are unchanged. Doubling atlas height must HALVE normalized V.
++  if (oldScaleY > 0.0f && oldScaleY != m_textureScaleY)
++  {
++    const float ratio = m_textureScaleY / oldScaleY;
++    if (m_tempVertices)
++      for (SVertex& vertex : *m_tempVertices)
++        vertex.v *= ratio;
++    for (SVertex& vertex : m_vertex)
++      vertex.v *= ratio;
++  }
++#endif
+   if (m_textureHeight < newHeight)
+     CLog::LogF(LOGWARNING, "allocated new texture with height of {}, requested {}", m_textureHeight,
+                newHeight);
+@@ -392,7 +420,9 @@
+   const bool keepCaches =
+       !m_texture || (newTexture->GetWidth() == m_texture->GetWidth() &&
+                      newTexture->GetHeight() >= m_texture->GetHeight());
+-  if (!keepCaches)
++  if (!m_texture)
++    m_cachesNeedFlush = false;
++  else if (!keepCaches)
+   {
+     m_staticCache.Flush();
+     m_dynamicCache.Flush();
+--- a/xbmc/guilib/GUITextLayout.cpp
++++ b/xbmc/guilib/GUITextLayout.cpp
+@@ -53,6 +53,7 @@
+ void CGUITextLayout::SetWrap(bool bWrap)
+ {
+   m_wrap = bWrap;
++  m_preloadPending = true;
+ }
+ 
+ void CGUITextLayout::SetFont(CGUIFont* font)
+@@ -64,6 +65,7 @@
+   // invalidate the cached text so the next Update()/UpdateW() re-lays out using the new font
+   m_lastUtf8Text.clear();
+   m_lastText.clear();
++  m_preloadPending = true;
+ }
+ 
+ void CGUITextLayout::Render(float x,
+@@ -94,6 +96,14 @@
+     y -= m_font->GetTextHeight(m_lines.size()) * 0.5f;
+     alignment &= ~XBFONT_CENTER_Y;
+   }
++  /* Cache every line before the first vertex is built: an atlas growth in
++   * a later line must not invalidate the UVs of the earlier ones. */
++  if (m_preloadPending)
++  {
++    for (const auto& string : m_lines)
++      m_font->PreloadText(string.m_text);
++    m_preloadPending = false;
++  }
+   m_font->Begin();
+   for (const auto& string : m_lines)
+   {
+@@ -149,6 +159,12 @@
+     y -= m_font->GetTextHeight(m_lines.size()) * 0.5f;
+     alignment &= ~XBFONT_CENTER_Y;
+   }
++  if (m_preloadPending)
++  {
++    for (const auto& string : m_lines)
++      m_font->PreloadText(string.m_text);
++    m_preloadPending = false;
++  }
+   m_font->Begin();
+   // NOTE: This workaround is needed as otherwise multi-line text that scrolls
+   //       will scroll in proportion to the number of lines.  Ideally we should
+@@ -181,6 +197,17 @@
+   {
+     y -= m_font->GetTextHeight(m_lines.size()) * 0.5f;
+     alignment &= ~XBFONT_CENTER_Y;
++  }
++  if (m_preloadPending)
++  {
++    if (m_borderFont)
++    {
++      for (const auto& string : m_lines)
++        m_borderFont->PreloadText(string.m_text);
++    }
++    for (const auto& string : m_lines)
++      m_font->PreloadText(string.m_text);
++    m_preloadPending = false;
+   }
+   if (m_borderFont)
+   {
+@@ -299,6 +326,7 @@
+ 
+   // and cache the width and height for later reading
+   CalcTextExtent();
++  m_preloadPending = true;
+ }
+ 
+ // BidiTransform is used to handle RTL text flipping in the string
+@@ -616,6 +644,7 @@
+ void CGUITextLayout::SetMaxHeight(float fHeight)
+ {
+   m_maxHeight = fHeight;
++  m_preloadPending = true;
+ }
+ 
+ void CGUITextLayout::WrapText(const vecText &text, float maxWidth)
+@@ -894,4 +923,5 @@
+   m_lastText.clear();
+   m_lastUtf8Text.clear();
+   m_textWidth = m_textHeight = 0;
+-}
++  m_preloadPending = true;
++}
+--- a/xbmc/guilib/GUITextLayout.h
++++ b/xbmc/guilib/GUITextLayout.h
+@@ -160,10 +160,18 @@
+   std::string GetText() const;
+ 
+   //! \brief Set the monospaced font to use
+-  void SetMonoFont(CGUIFont* font) { m_monoFont = font; }
++  void SetMonoFont(CGUIFont* font)
++  {
++    m_monoFont = font;
++    m_preloadPending = true;
++  }
+ 
+   //! \brief Set whether or not to use the monospace font
+-  void UseMonoFont(bool use) { m_font = use && m_monoFont ? m_monoFont : m_varFont; }
++  void UseMonoFont(bool use)
++  {
++    m_font = use && m_monoFont ? m_monoFont : m_varFont;
++    m_preloadPending = true;
++  }
+ 
+   // our text to render
+   std::vector<KODI::UTILS::COLOR::Color> m_colors;
+@@ -184,6 +192,9 @@
+   std::string m_lastUtf8Text;
+   std::wstring m_lastText;
+   bool        m_lastUpdateW; ///< true if the last string we updated was the wstring version
++  /* Preload the glyphs once per layout, not on every Render: the first
++   * render of a new text may grow the atlas, later frames are cache hits. */
++  bool m_preloadPending{true};
+   float m_textWidth;
+   float m_textHeight;
+ private:

@@ -26,6 +26,8 @@ python3 "$REPO_ROOT/scripts/patch-libcxx-etimedout.py" \
   --toolchain "${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}"
 python3 "$REPO_ROOT/scripts/patch-libcxx-clock.py" \
   --toolchain "${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}"
+python3 "$REPO_ROOT/scripts/patch-libcxx-guard-thread.py" \
+  --toolchain "${PS4SDK:-${OO_PS4_TOOLCHAIN:-$HOME/ps4sdk/OpenOrbis/PS4Toolchain}}"
 
 JOBS="${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 
