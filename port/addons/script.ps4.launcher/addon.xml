@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <addon
   id="script.ps4.launcher"
-  version="1.0.0"
+  version="1.0.1"
   name="PS4 App Launcher"
   provider-name="Kodi PS4 port">
   <requires>
@@ -11,6 +11,7 @@
   <extension point="xbmc.addon.metadata">
     <platform>all</platform>
     <summary lang="en_GB">Launch installed PS4 applications</summary>
+    <summary lang="pl_PL">Uruchamiaj aplikacje zainstalowane na PS4</summary>
     <summary lang="es_ES">Lanza aplicaciones instaladas de PS4</summary>
     <description lang="en_GB">Shows the installed PS4 applications and launches the selected one with sceLncUtilLaunchApp.</description>
     <description lang="es_ES">Muestra las aplicaciones instaladas de PS4 y lanza la seleccionada con sceLncUtilLaunchApp.</description>

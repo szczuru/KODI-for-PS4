@@ -47,8 +47,9 @@ Hardware HEVC integration is still pending.
   date/time format, time zone, HDMI mode, safe area, HDR10 capability and
   network. Kodi applies the console `TZ` and a matching locale.
 - `pvr.iptvsimple` 22.6.5 (PVR API 9.2.0) is packaged and usable for
-  M3U/HLS/TS. DASH/RTMP needs optional `inputstream.*` addons that are not
-  built yet.
+  M3U/HLS/TS. The development series (`--diag`) also builds
+  `inputstream.adaptive` 22.3.24 for DASH/HLS. Widevine CDM and
+  `inputstream.ffmpegdirect` are not available on PS4.
 - PS4 applications can be launched from Kodi through the native builtin
   `LaunchPS4App(titleId)` (`sceLncUtilLaunchApp`), plus the
   `script.ps4.launcher` addon.
@@ -181,8 +182,11 @@ builds.
 
 Enable it in **Settings → PVR & TV → PVR clients**, then configure the M3U
 URL/path and the optional XMLTV EPG URL. The internal FFmpeg player handles
-HLS/TS; DASH and RTMP require `inputstream.adaptive`/`inputstream.ffmpegdirect`
-and are not packaged yet. See `docs/STATUS.md` for details.
+HLS/TS. Development builds include a native, statically linked
+`inputstream.adaptive` for DASH/HLS and ClearKey. It appears under
+**Add-ons → My add-ons → VideoPlayer InputStream → InputStream Adaptive**.
+Console playback validation is still required; Widevine and
+`inputstream.ffmpegdirect` are not implemented.
 
 ## Python addons
 
@@ -199,6 +203,13 @@ included. Known pending modules are `_ctypes` (libffi) and `_uuid`. See `docs/AR
 
 The native `LaunchPS4App` builtin works without Python and can be bound to
 a key or called from a favorite/JSON-RPC.
+
+Open **Add-ons → My add-ons → Program add-ons → PS4 App Launcher** to use
+the bundled launcher. Development builds enable it through the system addon
+manifest. At startup, the native port reads installed title IDs from `/user/app`
+in the host namespace and restores the sandbox immediately. The launcher reads
+that snapshot; restart Kodi after installing another application. Optional
+`special://userdata/ps4-apps.json` entries can supply friendly names.
 
 ## Updating Kodi
 

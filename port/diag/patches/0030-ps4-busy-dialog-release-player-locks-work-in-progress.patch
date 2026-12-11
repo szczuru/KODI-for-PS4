@@ -1,0 +1,67 @@
+--- a/xbmc/dialogs/GUIDialogBusy.cpp
++++ b/xbmc/dialogs/GUIDialogBusy.cpp
+@@ -9,13 +9,36 @@
+ #include "GUIDialogBusy.h"
+ 
+ #include "ServiceBroker.h"
++#include "application/Application.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIWindowManager.h"
+ #include "threads/IRunnable.h"
++#include "threads/SingleLock.h"
+ #include "threads/Thread.h"
+ #include "utils/log.h"
++#include "windowing/GraphicContext.h"
++#include "windowing/WinSystem.h"
+ 
+ using namespace std::chrono_literals;
++
++namespace
++{
++/* Backport of upstream fbd28c7792: DoWaitOnEvent waited while holding the
++ * graphics context and the frame-move guard.  A renderer configuration
++ * (video thread) needs those locks, so a live-TV start could deadlock with
++ * the main thread waiting for the player event.  Release them around the
++ * wait, graphics context first to preserve LockFrameMoveGuard's order. */
++bool WaitUnlocked(CEvent& event, std::chrono::milliseconds duration)
++{
++  auto* winSystem = CServiceBroker::GetWinSystem();
++  if (!winSystem)
++    return event.Wait(duration);
++
++  CSingleExit exitGfx(winSystem->GetGfxContext());
++  CSingleExit exitFrameMove(g_application.GetFrameMoveGuard());
++  return event.Wait(duration);
++}
++} // namespace
+ 
+ class CBusyWaiter : public CThread
+ {
+@@ -74,7 +97,7 @@
+ bool CGUIDialogBusy::WaitOnEvent(CEvent &event, unsigned int displaytime /* = 100 */, bool allowCancel /* = true */)
+ {
+   bool cancelled = false;
+-  if (!event.Wait(std::chrono::milliseconds(displaytime)))
++  if (!WaitUnlocked(event, std::chrono::milliseconds(displaytime)))
+   {
+     auto* dialog = static_cast<CGUIDialogBusy*>(
+         CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_DIALOG_BUSY));
+@@ -86,7 +109,7 @@
+         dialog->Open();
+       }
+ 
+-      while (!event.Wait(1ms))
++      while (!WaitUnlocked(event, 1ms))
+       {
+         if (level == dialog->m_waiters)
+           dialog->ProcessRenderLoop(false);
+--- a/xbmc/application/Application.h
++++ b/xbmc/application/Application.h
+@@ -190,6 +190,7 @@
+   /*!
+   \brief Locks calls from outside kodi (e.g. python) until framemove is processed.
+   */
++  CCriticalSection& GetFrameMoveGuard() { return m_frameMoveGuard; }
+   void LockFrameMoveGuard();
+ 
+   /*!

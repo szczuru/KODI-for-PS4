@@ -1,14 +1,15 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index d9e7b20..cb8a699 100644
+index d9e7b20..3095f0a 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -94,6 +94,14 @@ get_property(DEPS_NAMES_LIST GLOBAL PROPERTY GlobalDepsNamesList)
+@@ -94,6 +94,15 @@ get_property(DEPS_NAMES_LIST GLOBAL PROPERTY GlobalDepsNamesList)
  list(APPEND DEPLIBS ${DEPS_NAMES_LIST})
  
  build_addon(inputstream.adaptive ADP DEPLIBS)
 +if(CMAKE_SYSTEM_NAME STREQUAL "Orbis")
 +  # Isolate the header-only SDK's CAddonBase::m_interface from static PVR.
 +  target_compile_definitions(inputstream.adaptive PRIVATE
++    JSON_HAS_FILESYSTEM=0 JSON_HAS_EXPERIMENTAL_FILESYSTEM=0
 +    kodi=ps4_isa_kodi
 +    ADDON_Create=PS4ISA_ADDON_Create
 +    ADDON_GetTypeVersion=PS4ISA_ADDON_GetTypeVersion

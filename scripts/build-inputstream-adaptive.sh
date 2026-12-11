@@ -16,17 +16,20 @@ git -C "$SRC" reset --hard "$COMMIT"
 git -C "$SRC" apply "$ROOT/port/addons/inputstream.adaptive/0001-orbis-static.patch"
 
 # Header-only JSON dependency. Never add /usr/include to the cross compiler.
-if [[ ! -f "$DEPS/include/nlohmann/json.hpp" ]]; then
-  mkdir -p "$DEPS/include/nlohmann"
+JSON_INCLUDE="$DEPS/include/isa-json"
+JSON_SHA=aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63
+if ! printf '%s  %s\n' "$JSON_SHA" "$JSON_INCLUDE/nlohmann/json.hpp" | sha256sum --check --status; then
+  mkdir -p "$JSON_INCLUDE/nlohmann"
   curl -fsSL --retry 3 https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp \
-    -o "$DEPS/include/nlohmann/json.hpp"
+    -o "$JSON_INCLUDE/nlohmann/json.hpp"
 fi
+printf '%s  %s\n' "$JSON_SHA" "$JSON_INCLUDE/nlohmann/json.hpp" | sha256sum --check --status
 cmake -S "$SRC" -B "$BUILD" \
   -DCMAKE_TOOLCHAIN_FILE="$ROOT/cmake/ps4sdk-direct.cmake" \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_PREFIX_PATH="$KODI_BUILD_DIR/build;$DEPS" \
   -DKODI_BUILD_DIR="$KODI_BUILD_DIR" \
-  -DNLOHMANNJSON_INCLUDE_DIR="$DEPS/include" \
+  -DNLOHMANNJSON_INCLUDE_DIR="$JSON_INCLUDE" \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_INTERNAL_BENTO4=ON
 cmake --build "$BUILD" -j"${JOBS:-$(nproc)}"
 mkdir -p "$DEPS/lib"

@@ -26,3 +26,5 @@
 0026-ps4-query-only-required-addon-work-in-progress.patch
 0027-ps4-stream-repository-index-work-in-progress.patch
 0028-ps4-upstream-font-zip-tls-and-inputstream-work-in-progress.patch
+0029-ps4-launcher-host-app-enumeration-work-in-progress.patch
+0030-ps4-busy-dialog-release-player-locks-work-in-progress.patch

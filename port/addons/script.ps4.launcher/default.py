@@ -10,8 +10,8 @@ ADDON = xbmcaddon.Addon()
 APPS_JSON = "special://userdata/ps4-apps.json"
 
 
-def load_json_apps():
-    path = xbmcvfs.translatePath(APPS_JSON)
+def load_json_apps(source=APPS_JSON):
+    path = xbmcvfs.translatePath(source)
     try:
         with open(path, "r", encoding="utf-8") as handle:
             data = json.load(handle)
@@ -54,7 +54,10 @@ def merge_apps(primary, fallback):
 
 
 def main():
-    apps = merge_apps(load_json_apps(), scan_installed_apps())
+    # Native startup enumerates /user/app outside the sandbox, then restores
+    # credentials. Python must not change process-wide root while jobs run.
+    apps = merge_apps(load_json_apps(), load_json_apps("/data/kodi/ps4-installed-apps.json"))
+    apps = merge_apps(apps, scan_installed_apps())
     if not apps:
         xbmcgui.Dialog().notification(
             "PS4 App Launcher",

@@ -1,0 +1,98 @@
+--- a/xbmc/platform/ps4/PS4MediaCredentials.c
++++ b/xbmc/platform/ps4/PS4MediaCredentials.c
+@@ -22,6 +22,22 @@
+   return result;
+ }
+ 
++// Startup only, before Python/GUI workers. Restore the exact namespace after
++// enumerating host applications; do not retain another nullfs mount.
++int PS4WithHostRoot(void (*callback)(void*), void* arg)
++{
++  struct jbc_cred saved;
++  int result = jbc_get_cred(&saved);
++  if (result) return result;
++  struct jbc_cred root = saved;
++  result = jbc_jailbreak_cred(&root);
++  if (result) return result;
++  result = jbc_set_cred(&root);
++  if (result) return result;
++  callback(arg);
++  return jbc_set_cred(&saved);
++}
++
+ int PS4RestoreMediaRoot(void)
+ {
+   if (!elevated) return 0;
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -10,6 +10,7 @@
+ 
+ extern "C" int PS4EnableMediaRoot(void);
+ extern "C" int PS4RestoreMediaRoot(void);
++extern "C" int PS4WithHostRoot(void (*callback)(void*), void* arg);
+ 
+ extern "C" int jbc_mount_in_sandbox(const char* systemPath, const char* name);
+ 
+@@ -17,6 +18,54 @@
+ 
+ namespace
+ {
++struct InstalledApps
++{
++  char ids[512][10]{};
++  unsigned count{0};
++  int error{0};
++};
++
++void ReadInstalledApps(void* opaque)
++{
++  auto& apps = *static_cast<InstalledApps*>(opaque);
++  DIR* dir = opendir("/user/app");
++  if (!dir) { apps.error = errno; return; }
++  errno = 0;
++  while (const dirent* entry = readdir(dir))
++  {
++    const char* id = entry->d_name;
++    if (strlen(id) != 9) continue;
++    bool valid = true;
++    for (unsigned i = 0; i < 9; ++i)
++      valid &= i < 4 ? (id[i] >= 'A' && id[i] <= 'Z') : (id[i] >= '0' && id[i] <= '9');
++    if (!valid) continue;
++    if (apps.count == 512) { apps.error = EOVERFLOW; break; }
++    memcpy(apps.ids[apps.count++], id, 10);
++  }
++  if (!apps.error) apps.error = errno;
++  closedir(dir);
++}
++
++void CacheInstalledApps(FILE* log)
++{
++  InstalledApps apps;
++  const int result = PS4WithHostRoot(ReadInstalledApps, &apps);
++  if (log)
++    fprintf(log, "launcher scan root=%d directory=%d count=%u\n", result, apps.error, apps.count);
++  if (result || apps.error) return;
++  const char* temp = "/data/kodi/ps4-installed-apps.json.tmp";
++  FILE* output = fopen(temp, "w");
++  if (!output) return;
++  fputs("[", output);
++  for (unsigned i = 0; i < apps.count; ++i)
++    fprintf(output, "%s{\"title_id\":\"%s\"}", i ? "," : "", apps.ids[i]);
++  fputs("]\n", output);
++  const bool failed = ferror(output) != 0;
++  const int closed = fclose(output);
++  if (!failed && closed == 0)
++    rename(temp, "/data/kodi/ps4-installed-apps.json");
++}
++
+ struct MediaMount
+ {
+   const char* source;
+@@ -75,6 +124,7 @@
+       closedir(dir);
+     }
+   }
++  CacheInstalledApps(log);
+   if (log) fclose(log);
+ }
+ 

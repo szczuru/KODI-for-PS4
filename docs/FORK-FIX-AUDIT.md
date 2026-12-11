@@ -158,3 +158,52 @@ registration alongside PVR (not a Linux binary or a false platform declaration).
 Widevine support is a separate problem; it is not supplied by this repository fix.
 InputStream Adaptive remains unported, and this fix still needs installation and
 playback verification on the console.
+
+## Run 47844194169 and upstream 0580e68 (2026-12-11)
+
+The December 7 console logs identify three distinct faults:
+
+- The pre-signal abort stack resolves to libc++abi's recursive static initializer
+  guard, called by `PS4CaFileOnly` during a texture download. Disassembly of the
+  matching ELF shows `PlatformThreadID` calling syscall 20, which is **getpid** on
+  Orbis. Concurrent threads therefore appear to be one recursive initializer.
+  The SDK archive patch verifies the exact object/helper/relocation before changing
+  that one call to `pthread_self`. Guards remain enabled.
+- ResolveURL 5.1.214 is rejected as a broken cached ZIP before a download is tried.
+  The current remote archive is valid. Validate cached packages and discard/retry
+  an invalid one within the same install; preserve hash verification and report
+  a fresh invalid download normally. The upstream ZIP cache mutex also prevents
+  concurrent modification of its shared maps.
+- NetCologne rejects our TLS ClientHello with `X25519:P-256`. Host curl reproduces
+  error 35; adding P-384/P-521 returns HTTP 200 for the same Up Next ZIP. Keep
+  certificate verification and classical groups, including the missing P-384.
+  Other mirrors and FanFilm's GitHub download already succeed. Remove the bundled
+  Python dependency workaround so normal repository installation is exercised.
+
+Upstream `0580e68` is the 0.1.5-alpha-1 **source snapshot**, not a new validated
+binary release. Adopt its glyph preloading, ZIP synchronization, preservation of
+the active Home window, and busy-dialog graphics/frame lock release. Preserve
+our CPU font vertex cache; correct atlas V by **newScale / oldScale**, unlike the
+inverse ratio in the upstream snapshot. Cached translated geometry carries its
+normalization with shared vertex storage and is corrected at draw time as well.
+Keep our nonblocking GUI cleanup requests and streamed repository XML parser.
+Do not silently replace the runtime/allocator with the whole upstream WIP patch.
+
+InputStream Adaptive Piers 22.3.24 is pinned to
+`ba7c48115cbb913e10681a4a0eafe653b7f15319`. Cross-build its actual sources, Bento4,
+mpegts and WebM parser; statically dispatch separate ADDON entry points. Namespace
+the add-on's header-only Kodi SDK to avoid sharing `CAddonBase::m_interface` with
+PVR. Package metadata/settings/resources and enable through the system manifest.
+DASH/HLS, AES and ClearKey are built; desktop Widevine/CDM loading is excluded
+on Orbis. No claim is made for DRM sources requiring Widevine, hardware HEVC or
+successful console playback until tested.
+
+Enable PS4 App Launcher in the same manifest. A bounded startup scan reads host
+`/user/app` before worker threads, restores credentials, and writes title IDs to
+`/data/kodi/ps4-installed-apps.json`. Python reads that snapshot rather than
+assuming its sandbox sees the host directory. No extra persistent mount is added.
+
+The appended crash log also contains a separate SIGSEGV without a usable caller
+stack. The fixes above explain the guard abort, not every possible later crash.
+Console checks remain: normal FanFilm dependency download, InputStream DASH/HLS,
+repeated keyboard/subtitle rendering, launcher selection, and Quit/shell recovery.
