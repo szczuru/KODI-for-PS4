@@ -1,0 +1,77 @@
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -661,10 +661,9 @@
+   }
+ }
+ 
+-/* The OpenOrbis/musl ucontext_t layout matches the kernel's.  The 2-byte
+- * shift seen in uc-stack is the faulting RSP itself (2 mod 8), not a read
+- * offset: the handler must keep the corrupted value so the log shows the
+- * real stack pointer.  A shifted read can look aligned and hide it. */
++// The SDK exposes musl's Linux register indices. The Orbis kernel follows
++// the FreeBSD amd64 context prefix: 16-byte sigmask, then mcontext.
++// Keep a raw prefix in the log so the console ABI can be checked independently.
+ struct CrashRegisterSnapshot
+ {
+   uintptr_t rip{0};
+@@ -686,11 +685,17 @@
+       reinterpret_cast<uintptr_t>(pthread_self()), &stackStart, &stackEnd);
+   snapshot.stackStart = stackStart;
+   snapshot.stackEnd = stackEnd;
+-  snapshot.rip = uc->uc_mcontext.gregs[REG_RIP];
+-  snapshot.rsp = uc->uc_mcontext.gregs[REG_RSP];
+-  snapshot.rbp = uc->uc_mcontext.gregs[REG_RBP];
+-  snapshot.rax = uc->uc_mcontext.gregs[REG_RAX];
+-  snapshot.cr2 = uc->uc_mcontext.gregs[REG_CR2];
++  const auto* raw = reinterpret_cast<const unsigned char*>(uc);
++  auto word = [raw](size_t offset) {
++    uintptr_t value;
++    memcpy(&value, raw + offset, sizeof(value));
++    return value;
++  };
++  snapshot.rip = word(16 + 20 * 8);
++  snapshot.rsp = word(16 + 23 * 8);
++  snapshot.rbp = word(16 + 9 * 8);
++  snapshot.rax = word(16 + 7 * 8);
++  snapshot.cr2 = word(16 + 17 * 8);
+   return snapshot;
+ }
+ 
+@@ -819,12 +824,27 @@
+   const uintptr_t contextAddress = reinterpret_cast<uintptr_t>(context);
+   if (contextAddress > 0x10000 && (contextAddress & 0x7) == 0)
+   {
++    // A fixed-size prefix, no stack dereferences or unwinder allocations.
++    if (g_crashFd >= 0)
++    {
++      char rawLine[96];
++      for (size_t offset = 0; offset < 256; offset += 8)
++      {
++        uintptr_t value;
++        memcpy(&value, static_cast<const unsigned char*>(context) + offset, 8);
++        const int n = snprintf(rawLine, sizeof(rawLine),
++                               "context-v2[%03zu]=0x%016llx\n", offset,
++                               static_cast<unsigned long long>(value));
++        if (n > 0 && static_cast<size_t>(n) < sizeof(rawLine))
++          (void)write(g_crashFd, rawLine, n);
++      }
++    }
+     auto* uc = static_cast<ucontext_t*>(context);
+     const CrashRegisterSnapshot regs = CrashReadRegisters(uc);
+     char tag[352];
+     const int length = snprintf(
+         tag, sizeof(tag),
+-        "crash-regs signal=%d(%s) code=%d addr=0x%llx rip=0x%llx rsp=0x%llx "
++        "crash-regs-freebsd-v2 signal=%d(%s) code=%d addr=0x%llx rip=0x%llx rsp=0x%llx "
+         "rbp=0x%llx rax=0x%llx cr2=0x%llx rsp_mod8=%u rbp_mod8=%u "
+         "stack=%s0x%llx..0x%llx",
+         sig, CrashSignalName(sig), faultCode,
+@@ -845,7 +865,7 @@
+ 
+   char crashTag[64];
+   const int tagLength = snprintf(crashTag, sizeof(crashTag), "crash-%s", CrashSignalName(sig));
+-  PS4CrashWrite(tagLength > 0 ? crashTag : "crash", sig, faultAddress);
++  PS4CrashWrite(tagLength > 0 ? crashTag : "crash", sig, faultAddress, false);
+ 
+   /* Do not call _exit() from the handler: on PS4 that is syscall 1 (exit)
+    * and the kernel answers with SIGSYS (12), masking the original
