@@ -18,6 +18,32 @@ index d9e7b20..3095f0a 100644
  
  if(NOT CMAKE_CROSSCOMPILING AND BUILD_TESTING)
    list(APPEND CMAKE_CTEST_ARGUMENTS "-V")
+diff --git a/src/common/Segment.cpp b/src/common/Segment.cpp
+index 6f00790..f10b4b8 100644
+--- a/src/common/Segment.cpp
++++ b/src/common/Segment.cpp
+@@ -86,8 +86,9 @@ const CSegment* PLAYLIST::CSegContainer::GetPrevious(const CSegment& seg) const
+   {
+     const uint64_t number = seg.m_number;
+ 
+-    for (const CSegment& segment : m_segments | std::views::reverse)
++    for (auto it = m_segments.rbegin(); it != m_segments.rend(); ++it)
+     {
++      const CSegment& segment = *it;
+       if (segment.m_number < number)
+         return &segment;
+     }
+@@ -96,8 +97,9 @@ const CSegment* PLAYLIST::CSegContainer::GetPrevious(const CSegment& seg) const
+   {
+     const uint64_t startPTS = seg.startPTS_;
+ 
+-    for (const CSegment& segment : m_segments | std::views::reverse)
++    for (auto it = m_segments.rbegin(); it != m_segments.rend(); ++it)
+     {
++      const CSegment& segment = *it;
+       if (segment.startPTS_ < startPTS)
+         return &segment;
+     }
 diff --git a/src/decrypters/CMakeLists.txt b/src/decrypters/CMakeLists.txt
 index 923c308..f47b614 100644
 --- a/src/decrypters/CMakeLists.txt

@@ -31,7 +31,7 @@ cmake -S "$SRC" -B "$BUILD" \
   -DKODI_BUILD_DIR="$KODI_BUILD_DIR" \
   -DNLOHMANNJSON_INCLUDE_DIR="$JSON_INCLUDE" \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_INTERNAL_BENTO4=ON
-cmake --build "$BUILD" -j"${JOBS:-$(nproc)}"
+cmake --build "$BUILD" -j"${JOBS:-$(nproc)}" -- -k
 mkdir -p "$DEPS/lib"
 cp "$BUILD/inputstream.adaptive.a" "$DEPS/lib/"
 cp "$BUILD/lib/mpegts/libmpegts.a" "$DEPS/lib/libisa-mpegts.a"
