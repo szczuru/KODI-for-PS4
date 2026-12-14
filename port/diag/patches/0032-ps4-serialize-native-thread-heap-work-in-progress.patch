@@ -1,0 +1,68 @@
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -7,6 +7,7 @@
+             ../linux/TimeUtils.cpp
+             MemUtils.cpp
+             PlatformFreebsd.cpp
++            PS4HeapLock.cpp
+             PS4AllocTrace.cpp
+             PS4MemCanary.cpp
+             PS4HardwareProfile.cpp
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -530,7 +530,9 @@
+ if(CMAKE_SYSTEM_NAME STREQUAL "Orbis")
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+-  target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort)
++  target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort
++    -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
++    -Wl,--wrap=memalign,--wrap=posix_memalign,--wrap=aligned_alloc)
+   target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libps4repo-expat.a")
+ endif()
+ unset(_MAIN_LIBRARIES)
+--- /dev/null
++++ b/xbmc/platform/ps4/PS4HeapLock.cpp
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// SDK malloc gates bin locks on musl threads_minus_1, but native libkernel
++// threads do not register there. Serialize every public heap entry point.
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <pthread.h>
++namespace {
++std::atomic<uintptr_t> owner{0};
++class HeapGuard {
++  bool acquired{false};
++public:
++  HeapGuard() {
++    const auto self = reinterpret_cast<uintptr_t>(pthread_self());
++    if (owner.load(std::memory_order_relaxed) == self) return;
++    uintptr_t empty = 0;
++    while (!owner.compare_exchange_weak(empty, self, std::memory_order_acquire,
++                                        std::memory_order_relaxed)) {
++      empty = 0;
++      __builtin_ia32_pause();
++    }
++    acquired = true;
++  }
++  ~HeapGuard() { if (acquired) owner.store(0, std::memory_order_release); }
++};
++}
++extern "C" {
++void* __real_malloc(size_t);
++void __real_free(void*);
++void* __real_calloc(size_t,size_t);
++void* __real_realloc(void*,size_t);
++void* __real_memalign(size_t,size_t);
++int __real_posix_memalign(void**,size_t,size_t);
++void* __real_aligned_alloc(size_t,size_t);
++void* __wrap_malloc(size_t n) { HeapGuard g; return __real_malloc(n); }
++void __wrap_free(void* p) { HeapGuard g; __real_free(p); }
++void* __wrap_calloc(size_t n,size_t s) { HeapGuard g; return __real_calloc(n,s); }
++void* __wrap_realloc(void* p,size_t n) { HeapGuard g; return __real_realloc(p,n); }
++void* __wrap_memalign(size_t a,size_t n) { HeapGuard g; return __real_memalign(a,n); }
++int __wrap_posix_memalign(void** p,size_t a,size_t n) { HeapGuard g; return __real_posix_memalign(p,a,n); }
++void* __wrap_aligned_alloc(size_t a,size_t n) { HeapGuard g; return __real_aligned_alloc(a,n); }
++}

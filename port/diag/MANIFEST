@@ -46,3 +46,4 @@ d46d50d2ec05d7c3cbb174f0b6507e55f2858d5400db5f95258b501b9f584566  patches/0028-p
 bbc959a09ca4a8ff88bee255baa0770e9fe8b54fa4725f6eb6bfa51777f880e2  patches/0029-ps4-launcher-host-app-enumeration-work-in-progress.patch
 9297b2e41e2c6995e5f0fb6e79b9ae2f3d3d5986a27e61e0ce99fee982806666  patches/0030-ps4-busy-dialog-release-player-locks-work-in-progress.patch
 909fde466e13c1040a4f554c1edd3a1e7c8899f9ac34e2f2c992d68a6f099c59  patches/0031-ps4-kernel-crash-context-work-in-progress.patch
+7a513356ea81db681047672d921dc78efc5bb256ca94b9a7e3a70802612c4a61  patches/0032-ps4-serialize-native-thread-heap-work-in-progress.patch

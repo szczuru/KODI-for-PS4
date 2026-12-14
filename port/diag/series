@@ -29,3 +29,4 @@
 0029-ps4-launcher-host-app-enumeration-work-in-progress.patch
 0030-ps4-busy-dialog-release-player-locks-work-in-progress.patch
 0031-ps4-kernel-crash-context-work-in-progress.patch
+0032-ps4-serialize-native-thread-heap-work-in-progress.patch
