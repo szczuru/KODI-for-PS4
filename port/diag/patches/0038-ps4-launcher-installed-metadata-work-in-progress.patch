@@ -1,0 +1,49 @@
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -23,6 +23,7 @@
+ {
+   char ids[512][10]{};
+   char names[512][512]{};
++  PS4AppTitle::Stats stats[PS4AppTitle::sourceCount]{};
+   unsigned named{0};
+   unsigned count{0};
+   int error{0};
+@@ -53,16 +54,13 @@
+   static unsigned char sfo[64 * 1024];
+   for (unsigned i = 0; i < apps.count; ++i)
+   {
+-    for (const char* pattern : {"/user/appmeta/%s/param.sfo",
+-                                "/user/app/%s/sce_sys/param.sfo"})
++    for (size_t j = 0; j < PS4AppTitle::sourceCount; ++j)
+     {
++      const auto& source = PS4AppTitle::sources[j];
+       char path[128];
+-      snprintf(path, sizeof(path), pattern, apps.ids[i]);
+-      FILE* file = fopen(path, "rb");
+-      if (!file) continue;
+-      const size_t size = fread(sfo, 1, sizeof(sfo), file);
+-      fclose(file);
+-      if (PS4AppTitle::Parse(sfo, size, apps.names[i], sizeof(apps.names[i])))
++      snprintf(path, sizeof(path), source.path, apps.ids[i]);
++      if (PS4AppTitle::Load(path, source.package, sfo, sizeof(sfo), apps.names[i],
++                            sizeof(apps.names[i]), apps.stats[j]))
+       {
+         ++apps.named;
+         break;
+@@ -77,10 +75,16 @@
+   static InstalledApps apps;
+   apps.count = apps.named = 0;
+   apps.error = 0;
++  for (auto& stat : apps.stats) stat = {};
+   std::memset(apps.names, 0, sizeof(apps.names));
+   const int result = PS4WithHostRoot(ReadInstalledApps, &apps);
+   if (log)
+     fprintf(log, "launcher scan root=%d directory=%d count=%u named=%u\n", result, apps.error, apps.count, apps.named);
++  if (log)
++    for (size_t i = 0; i < PS4AppTitle::sourceCount; ++i)
++      fprintf(log, "launcher metadata path=%s opened=%u parsed=%u last_open_error=%d\n",
++              PS4AppTitle::sources[i].path, apps.stats[i].opened, apps.stats[i].parsed,
++              apps.stats[i].lastError);
+   if (result || apps.error) return;
+   const char* temp = "/data/kodi/ps4-installed-apps.json.tmp";
+   FILE* output = fopen(temp, "w");
