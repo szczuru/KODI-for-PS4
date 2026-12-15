@@ -1,0 +1,192 @@
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -662,7 +662,7 @@
+ }
+ 
+ // The SDK exposes musl's Linux register indices. The Orbis kernel follows
+-// the FreeBSD amd64 context prefix: 16-byte sigmask, then mcontext.
++// the amd64 register order with mcontext at byte 64 on Orbis 9.00.
+ // Keep a raw prefix in the log so the console ABI can be checked independently.
+ struct CrashRegisterSnapshot
+ {
+@@ -691,11 +691,22 @@
+     memcpy(&value, raw + offset, sizeof(value));
+     return value;
+   };
+-  snapshot.rip = word(16 + 20 * 8);
+-  snapshot.rsp = word(16 + 23 * 8);
+-  snapshot.rbp = word(16 + 9 * 8);
+-  snapshot.rax = word(16 + 7 * 8);
+-  snapshot.cr2 = word(16 + 17 * 8);
++  snapshot.rip = word(64 + 20 * 8);
++  snapshot.rsp = word(64 + 23 * 8);
++  snapshot.rbp = word(64 + 9 * 8);
++  snapshot.rax = word(64 + 7 * 8);
++  snapshot.cr2 = word(64 + 17 * 8);
++  if (!snapshot.stackKnown && snapshot.rsp > 0x10000)
++  {
++    OrbisKernelVirtualQueryInfo mapping{};
++    if (sceKernelVirtualQuery(reinterpret_cast<void*>(snapshot.rsp), 0, &mapping,
++                              sizeof(mapping)) == 0 && mapping.isStack)
++    {
++      snapshot.stackStart = reinterpret_cast<uintptr_t>(mapping.unk01);
++      snapshot.stackEnd = reinterpret_cast<uintptr_t>(mapping.unk02);
++      snapshot.stackKnown = snapshot.rsp >= snapshot.stackStart && snapshot.rsp < snapshot.stackEnd;
++    }
++  }
+   return snapshot;
+ }
+ 
+@@ -723,10 +734,9 @@
+   const uintptr_t imageBase = anchor & ~uintptr_t(0xFFFFFFF);
+   const uintptr_t imageEnd = imageBase + 0x8000000;
+   const uintptr_t rsp = regs.rsp;
+-  uintptr_t stackStart = 0;
+-  uintptr_t stackEnd = 0;
+-  const bool stackKnown = ThreadStackLookup(
+-      reinterpret_cast<uintptr_t>(pthread_self()), &stackStart, &stackEnd);
++  const uintptr_t stackStart = regs.stackStart;
++  const uintptr_t stackEnd = regs.stackEnd;
++  const bool stackKnown = regs.stackKnown;
+   char line[192];
+   int len = snprintf(
+       line, sizeof(line),
+@@ -780,9 +790,9 @@
+    * return address overwritten by the allocator fill or by a neighbouring
+    * buffer is then visible in crash.log.  Only read inside the registered
+    * stack mapping, leaving one page of margin over the guard page. */
+-  if (stackKnown && rsp >= stackStart + 0x10000 && rsp < stackEnd)
+-  {
+-    constexpr size_t kDumpWords = 24;
++  if (stackKnown && (rsp & 7) == 0 && rsp >= stackStart + 0x10000 && rsp < stackEnd)
++  {
++    constexpr size_t kDumpWords = 64;
+     const size_t available = static_cast<size_t>(stackEnd - rsp) / sizeof(uintptr_t);
+     const size_t count = available < kDumpWords ? available : kDumpWords;
+     const auto* words = reinterpret_cast<const uintptr_t*>(rsp);
+@@ -844,7 +854,7 @@
+     char tag[352];
+     const int length = snprintf(
+         tag, sizeof(tag),
+-        "crash-regs-freebsd-v2 signal=%d(%s) code=%d addr=0x%llx rip=0x%llx rsp=0x%llx "
++        "crash-regs-orbis-v3 signal=%d(%s) code=%d addr=0x%llx rip=0x%llx rsp=0x%llx "
+         "rbp=0x%llx rax=0x%llx cr2=0x%llx rsp_mod8=%u rbp_mod8=%u "
+         "stack=%s0x%llx..0x%llx",
+         sig, CrashSignalName(sig), faultCode,
+--- a/xbmc/platform/ps4/PS4HeapLock.cpp
++++ b/xbmc/platform/ps4/PS4HeapLock.cpp
+@@ -2,11 +2,63 @@
+ // SDK malloc gates bin locks on musl threads_minus_1, but native libkernel
+ // threads do not register there. Serialize every public heap entry point.
+ #include <atomic>
++#include <cstring>
++#include <fcntl.h>
++#include <unistd.h>
+ #include <cstddef>
+ #include <cstdint>
+ #include <pthread.h>
+ namespace {
+ std::atomic<uintptr_t> owner{0};
++// Both console failures involve a 0x22160 musl chunk. Keep its tail
++// separate from allocator metadata and record both ends of its lifetime.
++// Storage is fixed and protected by HeapGuard. No stdio or allocation here.
++constexpr size_t kTail = 4096;
++struct Record { void* ptr; size_t bytes; void* caller; };
++Record records[256]{};
++unsigned active = 0;
++bool watched(size_t bytes) { return bytes >= 0x22000 && bytes <= 0x22200; }
++Record* lookup(void* p)
++{
++  if (!p || !active) return nullptr;
++  for (auto& r : records)
++    if (r.ptr == p) return &r;
++  return nullptr;
++}
++void record(void* p, size_t n, void* caller)
++{
++  if (!p || !watched(n)) return;
++  for (auto& r : records)
++    if (!r.ptr)
++    {
++      r = {p, n, caller};
++      ++active;
++      memset(static_cast<unsigned char*>(p) + n, 0xa5, kTail);
++      return;
++    }
++}
++void check(Record* r, void* caller)
++{
++  if (!r) return;
++  const auto* tail = static_cast<unsigned char*>(r->ptr) + r->bytes;
++  size_t i = 0;
++  while (i < kTail && tail[i] == 0xa5) ++i;
++  if (i == kTail) return;
++  char line[192];
++  size_t pos = 0;
++  auto label = [&](const char* str) { while (*str) line[pos++] = *str++; };
++  auto hex = [&](uintptr_t v) {
++    for (int shift = 60; shift >= 0; shift -= 4)
++      line[pos++] = "0123456789abcdef"[(v >> shift) & 15];
++  };
++  label("heap-tail size=0x"); hex(r->bytes);
++  label(" first_bad=0x"); hex(i);
++  label(" alloc=0x"); hex(reinterpret_cast<uintptr_t>(r->caller));
++  label(" release=0x"); hex(reinterpret_cast<uintptr_t>(caller));
++  line[pos++] = '\n';
++  int fd = open("/data/kodi/crash.log", O_WRONLY | O_APPEND | O_CREAT, 0644);
++  if (fd >= 0) { (void)write(fd, line, pos); close(fd); }
++}
+ class HeapGuard {
+   bool acquired{false};
+ public:
+@@ -32,10 +84,46 @@
+ void* __real_memalign(size_t,size_t);
+ int __real_posix_memalign(void**,size_t,size_t);
+ void* __real_aligned_alloc(size_t,size_t);
+-void* __wrap_malloc(size_t n) { HeapGuard g; return __real_malloc(n); }
+-void __wrap_free(void* p) { HeapGuard g; __real_free(p); }
+-void* __wrap_calloc(size_t n,size_t s) { HeapGuard g; return __real_calloc(n,s); }
+-void* __wrap_realloc(void* p,size_t n) { HeapGuard g; return __real_realloc(p,n); }
++void* __wrap_malloc(size_t n)
++{
++  HeapGuard g;
++  if (!watched(n)) return __real_malloc(n);
++  void* p = __real_malloc(n + kTail);
++  record(p, n, __builtin_return_address(0));
++  return p;
++}
++void __wrap_free(void* p)
++{
++  HeapGuard g;
++  if (auto* r = lookup(p))
++  {
++    check(r, __builtin_return_address(0));
++    *r = {};
++    --active;
++  }
++  __real_free(p);
++}
++void* __wrap_calloc(size_t n, size_t s)
++{
++  HeapGuard g;
++  if (!s || n > SIZE_MAX / s || !watched(n * s)) return __real_calloc(n, s);
++  void* p = __real_calloc(1, n * s + kTail);
++  record(p, n * s, __builtin_return_address(0));
++  return p;
++}
++void* __wrap_realloc(void* p, size_t n)
++{
++  HeapGuard g;
++  auto* r = lookup(p);
++  check(r, __builtin_return_address(0));
++  void* q = __real_realloc(p, watched(n) ? n + kTail : n);
++  if (q || !n)
++  {
++    if (r) { *r = {}; --active; }
++    record(q, n, __builtin_return_address(0));
++  }
++  return q;
++}
+ void* __wrap_memalign(size_t a,size_t n) { HeapGuard g; return __real_memalign(a,n); }
+ int __wrap_posix_memalign(void** p,size_t a,size_t n) { HeapGuard g; return __real_posix_memalign(p,a,n); }
+ void* __wrap_aligned_alloc(size_t a,size_t n) { HeapGuard g; return __real_aligned_alloc(a,n); }
