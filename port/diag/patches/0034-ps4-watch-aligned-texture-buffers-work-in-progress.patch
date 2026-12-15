@@ -1,0 +1,70 @@
+--- a/xbmc/platform/ps4/PS4HeapLock.cpp
++++ b/xbmc/platform/ps4/PS4HeapLock.cpp
+@@ -73,6 +73,7 @@
+     }
+     acquired = true;
+   }
++  bool outer() const { return acquired; }
+   ~HeapGuard() { if (acquired) owner.store(0, std::memory_order_release); }
+ };
+ }
+@@ -87,7 +88,7 @@
+ void* __wrap_malloc(size_t n)
+ {
+   HeapGuard g;
+-  if (!watched(n)) return __real_malloc(n);
++  if (!g.outer() || !watched(n)) return __real_malloc(n);
+   void* p = __real_malloc(n + kTail);
+   record(p, n, __builtin_return_address(0));
+   return p;
+@@ -106,7 +107,7 @@
+ void* __wrap_calloc(size_t n, size_t s)
+ {
+   HeapGuard g;
+-  if (!s || n > SIZE_MAX / s || !watched(n * s)) return __real_calloc(n, s);
++  if (!g.outer() || !s || n > SIZE_MAX / s || !watched(n * s)) return __real_calloc(n, s);
+   void* p = __real_calloc(1, n * s + kTail);
+   record(p, n * s, __builtin_return_address(0));
+   return p;
+@@ -114,6 +115,7 @@
+ void* __wrap_realloc(void* p, size_t n)
+ {
+   HeapGuard g;
++  if (!g.outer()) return __real_realloc(p, n);
+   auto* r = lookup(p);
+   check(r, __builtin_return_address(0));
+   void* q = __real_realloc(p, watched(n) ? n + kTail : n);
+@@ -124,7 +126,30 @@
+   }
+   return q;
+ }
+-void* __wrap_memalign(size_t a,size_t n) { HeapGuard g; return __real_memalign(a,n); }
+-int __wrap_posix_memalign(void** p,size_t a,size_t n) { HeapGuard g; return __real_posix_memalign(p,a,n); }
+-void* __wrap_aligned_alloc(size_t a,size_t n) { HeapGuard g; return __real_aligned_alloc(a,n); }
++// posix_memalign can call memalign and then malloc internally. Track only
++// the outer request, after the SDK has adjusted the returned pointer.
++void* __wrap_memalign(size_t a, size_t n)
++{
++  HeapGuard g;
++  if (!g.outer() || !watched(n)) return __real_memalign(a, n);
++  void* p = __real_memalign(a, n + kTail);
++  record(p, n, __builtin_return_address(0));
++  return p;
+ }
++int __wrap_posix_memalign(void** p, size_t a, size_t n)
++{
++  HeapGuard g;
++  if (!g.outer() || !watched(n)) return __real_posix_memalign(p, a, n);
++  int result = __real_posix_memalign(p, a, n + kTail);
++  if (!result) record(*p, n, __builtin_return_address(0));
++  return result;
++}
++void* __wrap_aligned_alloc(size_t a, size_t n)
++{
++  HeapGuard g;
++  if (!g.outer() || !watched(n) || !a || kTail % a) return __real_aligned_alloc(a, n);
++  void* p = __real_aligned_alloc(a, n + kTail);
++  record(p, n, __builtin_return_address(0));
++  return p;
++}
++}
