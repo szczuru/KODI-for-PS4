@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 34
+patches 35
 overlay 11
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -49,3 +49,4 @@ bbc959a09ca4a8ff88bee255baa0770e9fe8b54fa4725f6eb6bfa51777f880e2  patches/0029-p
 7a513356ea81db681047672d921dc78efc5bb256ca94b9a7e3a70802612c4a61  patches/0032-ps4-serialize-native-thread-heap-work-in-progress.patch
 9da6290182a7df14ea6474ba8c13a26a37c58f30ee15feeedd4517d1d5c1693b  patches/0033-ps4-heap-boundary-and-orbis-context-work-in-progress.patch
 91e86291156b4a8c7ee9c1d273b8e02a715ab67c7d243bfdf4b4ccb162c564e6  patches/0034-ps4-watch-aligned-texture-buffers-work-in-progress.patch
+aa39e3fea410a6b9b919d3b2933f0e931b791cc892f45b9ff8bfb174abc41bb0  patches/0035-ps4-python-safe-imports-work-in-progress.patch

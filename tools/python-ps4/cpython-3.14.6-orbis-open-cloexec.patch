@@ -1,0 +1,51 @@
+--- a/Modules/_io/fileio.c
++++ b/Modules/_io/fileio.c
+@@ -261,7 +261,9 @@
+     int flags = 0;
+     int fd = -1;
+     int fd_is_own = 0;
+-#ifdef O_CLOEXEC
++#if defined(__ORBIS__)
++    int *atomic_flag_works = NULL;
++#elif defined(O_CLOEXEC)
+     int *atomic_flag_works = &_Py_open_cloexec_works;
+ #elif !defined(MS_WINDOWS)
+     int *atomic_flag_works = NULL;
+@@ -385,7 +387,7 @@
+ 
+ #ifdef MS_WINDOWS
+     flags |= O_NOINHERIT;
+-#elif defined(O_CLOEXEC)
++#elif defined(O_CLOEXEC) && !defined(__ORBIS__)
+     flags |= O_CLOEXEC;
+ #endif
+ 
+--- a/Python/fileutils.c
++++ b/Python/fileutils.c
+@@ -1447,6 +1447,17 @@
+ static int
+ set_inheritable(int fd, int inheritable, int raise, int *atomic_flag_works)
+ {
++#ifdef __ORBIS__
++    /* Orbis rejects ioctl(FIOCLEX) and fcntl(F_GETFD) with EINVAL.  The
++       sandbox has no exec, so close-on-exec has no effect.  This must run
++       before the atomic_flag_works probing, which itself calls fcntl. */
++    (void)fd;
++    (void)inheritable;
++    (void)raise;
++    (void)atomic_flag_works;
++    return 0;
++#endif
++
+ #ifdef MS_WINDOWS
+     HANDLE handle;
+     DWORD flags;
+@@ -1624,7 +1635,7 @@
+ 
+ #ifdef MS_WINDOWS
+     flags |= O_NOINHERIT;
+-#elif defined(O_CLOEXEC)
++#elif defined(O_CLOEXEC) && !defined(__ORBIS__)
+     atomic_flag_works = &_Py_open_cloexec_works;
+     flags |= O_CLOEXEC;
+ #else

@@ -31,7 +31,9 @@ die() { printf '\033[1;31m[fail]\033[0m %s\n' "$*" >&2; exit 1; }
 [[ -d "$PS4SDK/include" ]] || die "PS4 SDK not found at $PS4SDK (set PS4SDK=...)"
 [[ -n "$HOST_PYTHON" && -x "$HOST_PYTHON" ]] || die "host python3 not found"
 
-if [[ $FORCE -eq 0 && -f "$DEPS_PS4/lib/libpython3.14.a" &&
+STAMP="$DEPS_PS4/lib/python-ps4.sha256"
+KEY="$(sha256sum "$0" "$TOOLS"/*.* | sha256sum | cut -d' ' -f1)"
+if [[ $FORCE -eq 0 && -f "$STAMP" && "$(cat "$STAMP")" == "$KEY" && -f "$DEPS_PS4/lib/libpython3.14.a" &&
       -f "$DEPS_PS4/include/python3.14/Python.h" &&
       -d "$DEPS_PS4/lib/python3.14" ]]; then
   log "libpython3.14 already installed in $DEPS_PS4"
@@ -68,6 +70,9 @@ patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-socket.patch" \
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-platform-orbis.patch" \
   || die "CPython Orbis platform patch failed"
 
+patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-open-cloexec.patch" \
+  || die "CPython Orbis file descriptor patch failed"
+
 CLANG_RES="$(clang -print-resource-dir)"
 # libc.a has 4-byte wchar_t wide functions for Kodi's C++ (see
 # scripts/patch-libc-wchar.sh).  CPython is 2-byte here, so route its wide
@@ -78,7 +83,13 @@ WCHAR_RENAMES="-Dwcslen=_Py_ps4_wcslen -Dwmemcpy=_Py_ps4_wmemcpy \
 -Dwcscpy=_Py_ps4_wcscpy -Dwcsncpy=_Py_ps4_wcsncpy \
 -Dwcscmp=_Py_ps4_wcscmp -Dwcsncmp=_Py_ps4_wcsncmp \
 -Dwcschr=_Py_ps4_wcschr -Dwcsrchr=_Py_ps4_wcsrchr \
--Dwcstok=_Py_ps4_wcstok"
+-Dwcstok=_Py_ps4_wcstok -Dwcstol=_Py_ps4_wcstol \
+-Dwcscoll=_Py_ps4_wcscoll -Dwcsxfrm=_Py_ps4_wcsxfrm \
+-Dwcsftime=_Py_ps4_wcsftime \
+-Dmbrtowc=_Py_ps4_mbrtowc -Dmbsrtowcs=_Py_ps4_mbsrtowcs \
+-Dwcrtomb=_Py_ps4_wcrtomb -Dwcsrtombs=_Py_ps4_wcsrtombs \
+-Dmbstowcs=_Py_ps4_mbstowcs -Dwcstombs=_Py_ps4_wcstombs \
+-Dmbrlen=_Py_ps4_mbrlen -Dmbsinit=_Py_ps4_mbsinit"
 CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -fshort-wchar -fno-builtin-wcslen -funwind-tables \
 -nostdinc -isysroot $PS4SDK -isystem $PS4SDK/include \
 -isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK \
@@ -105,7 +116,7 @@ LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \
   cp "$TOOLS/Setup.local" Modules/Setup.local
 
   log "compilando libpython3.14.a"
-  make -j"$(nproc)" libpython3.14.a > build.log 2>&1 \
+  make -j"$(nproc)" libpython3.14.a CFLAGS="$CFLAGS -include $TOOLS/ps4_stat_fix.h" > build.log 2>&1 \
     || { tail -60 build.log; die "CPython build failed"; }
 
   # libmpdec and HACL are static helper archives in a normal shared build.
@@ -142,3 +153,5 @@ LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \
 
 log "instalado: $DEPS_PS4/lib/libpython3.14.a"
 log "stdlib:    $DEPS_PS4/lib/python3.14"
+
+printf '%s\n' "$KEY" > "$STAMP"

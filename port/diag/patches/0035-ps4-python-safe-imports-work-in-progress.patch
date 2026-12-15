@@ -1,0 +1,25 @@
+--- a/xbmc/interfaces/python/XBPython.cpp
++++ b/xbmc/interfaces/python/XBPython.cpp
+@@ -97,6 +97,8 @@
+   /* Python 3.14 uses mimalloc by default; its arena reservations put extra
+    * pressure on the PS4 flexible-memory budget.  Use the libc allocator so
+    * Python shares Kodi's accounting and does not reserve large arenas. */
++  setenv("PYTHONUTF8", "1", 1);
++  setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+   setenv("PYTHONMALLOC", "malloc", 1);
+ 
+   PyPreConfig preConfig;
+@@ -120,10 +122,9 @@
+   config.parse_argv = 0;
+   config.install_signal_handlers = 0;
+   config.configure_c_stdio = 0;
+-  /* Let CPython cache .pyc for add-ons installed in the writable profile.
+-   * System add-ons under /app0 are read-only and simply skip the write;
+-   * cached bytecode removes parse/compile time from every plugin start. */
+-  config.write_bytecode = 1;
++  // Avoid the Orbis import-time marshal/write path during startup.
++  config.write_bytecode = 0;
++  CLog::Log(LOGINFO, "PS4 Python: UTF-8, private wchar16, bytecode writes disabled");
+ 
+   // getpath must not depend on argv[0] or the current directory: the PS4
+   // sandbox can start Kodi with an unusable cwd, and a getcwd() failure
