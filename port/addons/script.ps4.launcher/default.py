@@ -23,7 +23,7 @@ def load_json_apps(source=APPS_JSON):
         if not isinstance(entry, dict):
             continue
         title_id = str(entry.get("title_id", "")).strip().upper()
-        if len(title_id) != 9 or not title_id.isalnum():
+        if len(title_id) != 9 or not title_id.isascii() or not title_id.isalnum():
             continue
         name = str(entry.get("name", title_id)).strip() or title_id
         apps.append((name, title_id))
@@ -58,6 +58,10 @@ def main():
     # credentials. Python must not change process-wide root while jobs run.
     apps = merge_apps(load_json_apps(), load_json_apps("/data/kodi/ps4-installed-apps.json"))
     apps = merge_apps(apps, scan_installed_apps())
+    apps = sorted(
+        ((name, title_id) for name, title_id in apps if title_id != "FGNM00012"),
+        key=lambda app: (app[0].casefold(), app[1]),
+    )
     if not apps:
         xbmcgui.Dialog().notification(
             "PS4 App Launcher",
@@ -67,7 +71,7 @@ def main():
         )
         return
 
-    labels = ["{} ({})".format(name, title_id) for name, title_id in apps]
+    labels = [name for name, _ in apps]
     index = xbmcgui.Dialog().select(ADDON.getAddonInfo("name"), labels)
     if index < 0:
         return

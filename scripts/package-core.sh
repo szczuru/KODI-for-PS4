@@ -84,6 +84,9 @@ if [[ "${WITH_MEDIA:-1}" == "1" ]]; then
     exit 1
   fi
 
+  # The generated addon tree can contain an old copy of the skin.
+  cp "$KODI_DIR/addons/skin.estuary/xml/Home.xml" "$STAGE/media/kodi/addons/skin.estuary/xml/Home.xml"
+
   # Include Polish offline, so first boot does not depend on repository access.
   POLISH_ZIP="$ROOT_DIR/build/resource.language.pl_pl-11.0.95.zip"
   curl -fsSL --retry 3 \

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <addon
   id="script.ps4.launcher"
-  version="1.0.1"
+  version="1.1.0"
   name="PS4 App Launcher"
   provider-name="Kodi PS4 port">
   <requires>

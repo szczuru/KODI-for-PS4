@@ -1,0 +1,272 @@
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
++#include "PS4AppTitle.h"
+ #include <cerrno>
+ #include <cstdio>
+ #include <cstring>
+@@ -21,6 +22,8 @@
+ struct InstalledApps
+ {
+   char ids[512][10]{};
++  char names[512][512]{};
++  unsigned named{0};
+   unsigned count{0};
+   int error{0};
+ };
+@@ -44,21 +47,51 @@
+   }
+   if (!apps.error) apps.error = errno;
+   closedir(dir);
++
++  // Finish enumeration before opening metadata: a missing SFO must not
++  // change the readdir error or discard the rest of the application list.
++  static unsigned char sfo[64 * 1024];
++  for (unsigned i = 0; i < apps.count; ++i)
++  {
++    for (const char* pattern : {"/user/appmeta/%s/param.sfo",
++                                "/user/app/%s/sce_sys/param.sfo"})
++    {
++      char path[128];
++      snprintf(path, sizeof(path), pattern, apps.ids[i]);
++      FILE* file = fopen(path, "rb");
++      if (!file) continue;
++      const size_t size = fread(sfo, 1, sizeof(sfo), file);
++      fclose(file);
++      if (PS4AppTitle::Parse(sfo, size, apps.names[i], sizeof(apps.names[i])))
++      {
++        ++apps.named;
++        break;
++      }
++    }
++  }
+ }
+ 
+ void CacheInstalledApps(FILE* log)
+ {
+-  InstalledApps apps;
++  // Startup-only storage, keep the metadata off the main thread stack.
++  static InstalledApps apps;
++  apps.count = apps.named = 0;
++  apps.error = 0;
++  std::memset(apps.names, 0, sizeof(apps.names));
+   const int result = PS4WithHostRoot(ReadInstalledApps, &apps);
+   if (log)
+-    fprintf(log, "launcher scan root=%d directory=%d count=%u\n", result, apps.error, apps.count);
++    fprintf(log, "launcher scan root=%d directory=%d count=%u named=%u\n", result, apps.error, apps.count, apps.named);
+   if (result || apps.error) return;
+   const char* temp = "/data/kodi/ps4-installed-apps.json.tmp";
+   FILE* output = fopen(temp, "w");
+   if (!output) return;
+   fputs("[", output);
+   for (unsigned i = 0; i < apps.count; ++i)
+-    fprintf(output, "%s{\"title_id\":\"%s\"}", i ? "," : "", apps.ids[i]);
++  {
++    fprintf(output, "%s{\"title_id\":\"%s\"", i ? "," : "", apps.ids[i]);
++    PS4AppTitle::WriteName(output, apps.names[i]);
++    fputc('}', output);
++  }
+   fputs("]\n", output);
+   const bool failed = ferror(output) != 0;
+   const int closed = fclose(output);
+--- a/xbmc/platform/ps4/PS4Launcher.h
++++ b/xbmc/platform/ps4/PS4Launcher.h
+@@ -10,8 +10,12 @@
+ 
+ #include <string>
+ 
++class CFileItemList;
++
+ namespace KODI::PLATFORM::PS4
+ {
++
++void AppendInstalledApps(CFileItemList& items);
+ 
+ /*! \brief Launch an installed PS4 application by title id.
+  *
+--- a/xbmc/platform/ps4/PS4Launcher.cpp
++++ b/xbmc/platform/ps4/PS4Launcher.cpp
+@@ -8,7 +8,16 @@
+ 
+ #include "PS4Launcher.h"
+ 
++#include "FileItem.h"
++#include "FileItemList.h"
++#include "filesystem/SpecialProtocol.h"
++#include "utils/JSONVariantParser.h"
++#include "utils/StringUtils.h"
+ #include "utils/log.h"
++
++#include <cstdio>
++#include <map>
++#include <memory>
+ 
+ #include <cctype>
+ 
+@@ -20,6 +29,57 @@
+ 
+ namespace KODI::PLATFORM::PS4
+ {
++
++void AppendInstalledApps(CFileItemList& items)
++{
++  // Use the startup snapshot in both views. No Python interpreter or rescan
++  // is needed when opening Games. User-defined names have precedence.
++  std::map<std::string, std::string> apps;
++  auto load = [&](const std::string& path) {
++    FILE* file = std::fopen(path.c_str(), "rb");
++    if (!file) return;
++    std::string json;
++    char buf[4096];
++    while (json.size() <= 1024 * 1024)
++    {
++      const auto n = std::fread(buf, 1, sizeof(buf), file);
++      if (!n) break;
++      json.append(buf, n);
++    }
++    const bool success = !std::ferror(file) && json.size() <= 1024 * 1024;
++    std::fclose(file);
++    CVariant rows;
++    if (!success || !CJSONVariantParser::Parse(json, rows) || !rows.isArray()) return;
++    for (auto it = rows.begin_array(); it != rows.end_array(); ++it)
++    {
++      const auto& row = *it;
++      if (!row.isObject()) continue;
++      auto id = row["title_id"].asString();
++      StringUtils::Trim(id);
++      StringUtils::ToUpper(id);
++      if (id.size() != 9 || id.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") !=
++                                std::string::npos || id == "FGNM00012")
++        continue;
++      auto label = row["name"].asString();
++      StringUtils::Trim(label);
++      if (!label.empty())
++        apps[id] = label;
++      else
++        apps.emplace(id, id);
++    }
++  };
++  load("/data/kodi/ps4-installed-apps.json");
++  load(CSpecialProtocol::TranslatePath("special://userdata/ps4-apps.json"));
++  for (const auto& [id, label] : apps)
++  {
++    auto item = std::make_shared<CFileItem>("addons://ps4apps/" + id, false);
++    item->SetLabel(label);
++    item->SetLabelPreformatted(true);
++    item->SetArt("icon", "DefaultAddonGame.png");
++    item->SetProperty("ps4.titleid", id);
++    items.Add(item);
++  }
++}
+ 
+ bool LaunchApp(const std::string& titleId)
+ {
+--- a/xbmc/filesystem/AddonsDirectory.cpp
++++ b/xbmc/filesystem/AddonsDirectory.cpp
+@@ -21,6 +21,9 @@
+ #include "addons/RepositoryUpdater.h"
+ #include "addons/addoninfo/AddonInfo.h"
+ #include "addons/addoninfo/AddonType.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4Launcher.h"
++#endif
+ #include "games/GameUtils.h"
+ #include "games/addons/GameClient.h"
+ #include "guilib/TextureManager.h"
+@@ -702,6 +705,13 @@
+   items.SetCacheToDisc(CFileItemList::CacheType::NEVER);
+   items.SetPath(path.Get());
+ 
++#if defined(TARGET_PS4)
++  if (endpoint == "ps4apps")
++  {
++    KODI::PLATFORM::PS4::AppendInstalledApps(items);
++    return true;
++  }
++#endif
+   if (endpoint.empty())
+   {
+     RootDirectory(items);
+--- a/xbmc/games/windows/GUIWindowGames.cpp
++++ b/xbmc/games/windows/GUIWindowGames.cpp
+@@ -19,6 +19,9 @@
+ #include "dialogs/GUIDialogMediaSource.h"
+ #include "dialogs/GUIDialogProgress.h"
+ #include "filesystem/FileDirectoryFactory.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4Launcher.h"
++#endif
+ #include "games/GameUtils.h"
+ #include "guilib/GUIComponent.h"
+ #include "guilib/GUIWindowManager.h"
+@@ -88,6 +91,10 @@
+   if (!pItem)
+     return false;
+ 
++#if defined(TARGET_PS4)
++  if (pItem->HasProperty("ps4.titleid") && actionId == ACTION_PLAYER_PLAY)
++    return OnClick(iItem);
++#endif
+   switch (actionId)
+   {
+     case ACTION_DELETE_ITEM:
+@@ -150,6 +157,13 @@
+   {
+     if (!item->IsFolder())
+     {
++#if defined(TARGET_PS4)
++      if (item->HasProperty("ps4.titleid"))
++      {
++        KODI::PLATFORM::PS4::LaunchApp(item->GetProperty("ps4.titleid").asString());
++        return true;
++      }
++#endif
+       PlayGame(*item);
+       return true;
+     }
+@@ -326,6 +340,10 @@
+       item->GetGameInfoTag();
+   }
+ 
++#if defined(TARGET_PS4)
++  if (strDirectory.empty())
++    KODI::PLATFORM::PS4::AppendInstalledApps(items);
++#endif
+   return true;
+ }
+ 
+--- a/xbmc/utils/ExecString.cpp
++++ b/xbmc/utils/ExecString.cpp
+@@ -117,6 +117,11 @@
+   else if (item.IsAddonsPath() && item.GetPath().size() > 9) // addons://<foo>
+   {
+     const CURL url(item.GetPath());
++#if defined(TARGET_PS4)
++    if (url.GetHostName() == "ps4apps" && item.HasProperty("ps4.titleid"))
++      Build("LaunchPS4App", {StringUtils::Paramify(url.GetFileName())});
++    else
++#endif
+     if (url.GetHostName() == "install")
+       Build("InstallFromZip", {});
+     else if (url.GetHostName() == "check_for_updates")
+--- a/addons/skin.estuary/xml/Home.xml
++++ b/addons/skin.estuary/xml/Home.xml
+@@ -849,6 +849,17 @@
+ 						<include>WidgetGroupListCommon</include>
+ 						<pagecontrol>17010</pagecontrol>
+ 						<include content="WidgetListSquare">
++							<param name="content_path" value="addons://ps4apps/"/>
++							<param name="widget_header" value="PlayStation 4"/>
++							<param name="widget_target" value="games"/>
++							<param name="sortby" value="label"/>
++							<param name="sortorder" value="ascending"/>
++							<param name="widget_limit" value="0"/>
++							<param name="browse_mode" value="never"/>
++							<param name="list_id" value="17300"/>
++							<param name="fallback_icon" value="DefaultAddonGame.png"/>
++						</include>
++						<include content="WidgetListSquare">
+ 							<param name="content_path" value="addons://sources/game/"/>
+ 							<param name="widget_header" value="$LOCALIZE[35049]"/>
+ 							<param name="widget_target" value="games"/>

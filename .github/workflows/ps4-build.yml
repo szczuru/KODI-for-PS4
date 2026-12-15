@@ -41,6 +41,11 @@ jobs:
           glslangValidator --version
       - name: Test segmented PS4 heap with ASan and UBSan
         run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
+      - name: Test PS4 app metadata and JSON escaping
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-app-title.cpp -o /tmp/test-app-title
+          /tmp/test-app-title
       - name: Test streaming repository parser
         run: bash scripts/build-repository-expat.sh --host-tests
       - name: Restore build dependencies
