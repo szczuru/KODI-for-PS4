@@ -39,6 +39,8 @@ jobs:
           sudo dpkg -i /tmp/libssl1.1.deb
           python3 -m pip install Mako==1.3.10
           glslangValidator --version
+      - name: Test segmented PS4 heap with ASan and UBSan
+        run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
       - name: Test streaming repository parser
         run: bash scripts/build-repository-expat.sh --host-tests
       - name: Restore build dependencies
@@ -83,7 +85,7 @@ jobs:
           grep -q '^ENABLE_PYTHON:BOOL=ON$' build/kodi-ps4/CMakeCache.txt
           test -f "$DEPS_PS4/lib/libpython3.14.a"
           llvm-nm --defined-only build/kodi-core.elf > build/linked-symbols.txt
-          for symbol in ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig _Py_ps4_mbrtowc PS4ISA_ADDON_Create; do
+          for symbol in ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig _Py_ps4_mbrtowc ps4_ram_alloc_aligned PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
             grep -E " ${symbol}$" build/linked-symbols.txt || {
               echo "::error::Required runtime component is missing: $symbol"
               exit 1

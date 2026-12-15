@@ -1,0 +1,207 @@
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -8,6 +8,7 @@
+             MemUtils.cpp
+             PlatformFreebsd.cpp
+             PS4HeapLock.cpp
++            PS4RamHeap.cpp
+             PS4AllocTrace.cpp
+             PS4MemCanary.cpp
+             PS4HardwareProfile.cpp
+--- a/xbmc/platform/ps4/MemUtils.cpp
++++ b/xbmc/platform/ps4/MemUtils.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "utils/MemUtils.h"
++#include "PS4RamHeap.h"
+ 
+ #include "utils/log.h"
+ 
+@@ -31,16 +32,12 @@
+ 
+ void* AlignedMalloc(size_t s, size_t alignTo)
+ {
+-  void* p = nullptr;
+-  if (posix_memalign(&p, alignTo, s) != 0)
+-    return nullptr;
+-
+-  return p;
++  return ps4_heap_alloc_aligned(s, alignTo, "aligned");
+ }
+ 
+ void AlignedFree(void* p)
+ {
+-  free(p);
++  ps4_heap_free(p);
+ }
+ 
+ uint64_t GetAvailableFlexibleMemorySize()
+--- a/xbmc/threads/Thread.cpp
++++ b/xbmc/threads/Thread.cpp
+@@ -102,12 +102,9 @@
+   m_StopEvent.Reset();
+   m_StartEvent.Reset();
+ 
+-  // lock?
+-  //std::unique_lock l(m_CriticalSection);
+-
+-  std::promise<bool> prom;
+-
+-  {
++  try
++  {
++    std::promise<bool> prom;
+     // The std::thread internals must be set prior to the lambda doing
+     //   any work. This will cause the lambda to wait until m_thread
+     //   is fully initialized. Interestingly, using a std::atomic doesn't
+@@ -174,6 +171,15 @@
+       promise.set_value(true);
+     }, this, std::move(prom));
+   } // let the lambda proceed
++  catch (...)
++  {
++    // No worker exists to signal startup if std::thread construction fails.
++    // StopThread (including destruction during unwinding) must not hang.
++    m_bStop = true;
++    m_StopEvent.Set();
++    m_StartEvent.Set();
++    throw;
++  }
+ 
+   m_StartEvent.Wait(); // wait for the thread just spawned to set its internals
+ }
+--- a/xbmc/dialogs/GUIDialogBusy.cpp
++++ b/xbmc/dialogs/GUIDialogBusy.cpp
+@@ -7,6 +7,8 @@
+  */
+ 
+ #include "GUIDialogBusy.h"
++
++#include <system_error>
+ 
+ #include "ServiceBroker.h"
+ #include "application/Application.h"
+@@ -54,7 +56,25 @@
+   {
+     std::shared_ptr<CEvent> e_done(m_done);
+ 
++#if defined(TARGET_PS4)
++    try
++    {
++      Create();
++    }
++    catch (const std::system_error& error)
++    {
++      // Treat resource exhaustion like a cancelled directory lookup. Running
++      // the task on the GUI thread could deadlock on Python or network I/O.
++      if (error.code() != std::errc::resource_unavailable_try_again &&
++          error.code() != std::errc::not_enough_memory)
++        throw;
++      CLog::Log(LOGWARNING, "PS4 busy worker unavailable ({}), cancelling request",
++                error.code().value());
++      return false;
++    }
++#else
+     Create();
++#endif
+     auto start = std::chrono::steady_clock::now();
+     if (!CGUIDialogBusy::WaitOnEvent(*e_done, displaytime, allowCancel))
+     {
+--- a/xbmc/interfaces/python/XBPython.cpp
++++ b/xbmc/interfaces/python/XBPython.cpp
+@@ -34,6 +34,66 @@
+ #endif
+ 
+ #include <algorithm>
++
++#if defined(__ORBIS__)
++#include "platform/ps4/PS4RamHeap.h"
++
++#include <cstdint>
++#include <cstring>
++
++namespace
++{
++PyObjectArenaAllocator originalArena{};
++
++void* PythonArena(void*, size_t bytes)
++{
++  if (void* p = ps4_ram_alloc_aligned(bytes, 4096, "python-arena", PS4_RAM_DEFAULT,
++                                      PS4_RAM_DOMAIN_P2))
++    return p;
++  return originalArena.alloc(originalArena.ctx, bytes);
++}
++
++void FreePythonArena(void*, void* p, size_t bytes)
++{
++  if (ps4_ram_owns(p))
++    ps4_ram_free(p);
++  else
++    originalArena.free(originalArena.ctx, p, bytes);
++}
++
++void InstallPythonHeap()
++{
++  // CPython can map pymalloc arenas separately from the RAW allocator.
++  // Keep the original free callback for pre-initialization and fallback mappings.
++  PyObjectArenaAllocator arena{};
++  PyObject_GetArenaAllocator(&arena);
++  if (arena.alloc != PythonArena)
++  {
++    originalArena = arena;
++    PyObjectArenaAllocator direct{nullptr, PythonArena, FreePythonArena};
++    PyObject_SetArenaAllocator(&direct);
++  }
++
++  PyMemAllocatorEx raw{
++      nullptr,
++      [](void*, size_t size) { return ps4_heap_alloc(size, "python-raw"); },
++      [](void*, size_t count, size_t size) -> void* {
++        if (size && count > SIZE_MAX / size)
++          return nullptr;
++        const size_t bytes = count * size;
++        void* p = ps4_heap_alloc(bytes, "python-calloc");
++        if (p && bytes)
++          std::memset(p, 0, bytes);
++        return p;
++      },
++      [](void*, void* p, size_t size) {
++        return ps4_heap_realloc(p, size ? size : 1, "python-realloc");
++      },
++      [](void*, void* p) { ps4_heap_free(p); }};
++  PyMem_SetAllocator(PYMEM_DOMAIN_RAW, &raw);
++}
++} // namespace
++#endif
+ 
+ XBPython::XBPython()
+ {
+@@ -94,12 +154,10 @@
+   // Keep CPython away from the host locale, stdio and signal handlers.  The
+   // Orbis libc has partial locale/signal support and the default
+   // Py_Initialize() path can fault during pre-configuration.
+-  /* Python 3.14 uses mimalloc by default; its arena reservations put extra
+-   * pressure on the PS4 flexible-memory budget.  Use the libc allocator so
+-   * Python shares Kodi's accounting and does not reserve large arenas. */
++  const bool direct = ps4_heap_enabled();
+   setenv("PYTHONUTF8", "1", 1);
+   setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+-  setenv("PYTHONMALLOC", "malloc", 1);
++  setenv("PYTHONMALLOC", direct ? "pymalloc" : "malloc", 1);
+ 
+   PyPreConfig preConfig;
+   PyPreConfig_InitPythonConfig(&preConfig);
+@@ -115,6 +173,12 @@
+               status.err_msg ? status.err_msg : "unknown");
+     m_bindingModulesLoaded = false;
+     return;
++  }
++
++  if (direct)
++  {
++    InstallPythonHeap();
++    CLog::Log(LOGINFO, "PS4 Python: direct arenas and hybrid RAW allocator");
+   }
+ 
+   PyConfig config;

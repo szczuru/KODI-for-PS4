@@ -1,0 +1,35 @@
+--- a/Modules/timemodule.c
++++ b/Modules/timemodule.c
+@@ -1557,10 +1557,32 @@
+     struct timespec ts;
+     const clockid_t clk_id = CLOCK_THREAD_CPUTIME_ID;
+     const char *function = "clock_gettime(CLOCK_THREAD_CPUTIME_ID)";
+ 
+     if (clock_gettime(clk_id, &ts)) {
++#ifdef __ORBIS__
++        /* Some kernels publish the thread clock ID but reject the query.
++           Keep genuine errors visible. Use process CPU time where possible,
++           otherwise expose the monotonic clock as an elapsed-time estimate.
++           All three Python entry points share this implementation. */
++        if (errno == EINVAL || errno == ENOSYS) {
++#ifdef CLOCK_PROCESS_CPUTIME_ID
++            if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) == 0) {
++                if (info) {
++                    struct timespec res;
++                    info->implementation = "clock_gettime(CLOCK_PROCESS_CPUTIME_ID)";
++                    info->monotonic = 1;
++                    info->adjustable = 0;
++                    info->resolution = clock_getres(CLOCK_PROCESS_CPUTIME_ID, &res) == 0
++                        ? res.tv_sec + res.tv_nsec * 1e-9 : 1e-9;
++                }
++                return _PyTime_FromTimespec(tp, &ts);
++            }
++#endif
++            return _PyTime_MonotonicWithInfo(tp, info);
++        }
++#endif
+         PyErr_SetFromErrno(PyExc_OSError);
+         return -1;
+     }
+     if (info) {
+         struct timespec res;

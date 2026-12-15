@@ -7,6 +7,7 @@
  */
 
 #include "PS4AllocTrace.h"
+#include "PS4RamHeap.h"
 
 #include "utils/MemUtils.h"
 
@@ -333,6 +334,7 @@ struct CallerStat
 
 void PS4MemoryReserveInit()
 {
+  PS4RamHeapInit();
   if (g_memoryReserve.load(std::memory_order_acquire) != nullptr ||
       g_heapReserveActive.load(std::memory_order_acquire))
     return;
@@ -482,17 +484,17 @@ bool PS4MemoryReserveRelease()
 }
 
 /* libc++ declares these weak; these strong definitions take over and record
- * the requested size and the immediate caller.  malloc/free is used so the
+ * the requested size and the immediate caller.  The heap backend avoids C++ allocation so the
  * trace does not depend on operator new itself. */
 void* operator new(std::size_t size)
 {
-  void* memory = std::malloc(size == 0 ? 1 : size);
+  void* memory = ps4_heap_alloc(size == 0 ? 1 : size, "new");
   if (memory == nullptr && size <= RESERVE_RELEASE_MAX)
   {
     if (PS4HeapReserveRelease())
-      memory = std::malloc(size == 0 ? 1 : size);
+      memory = ps4_heap_alloc(size == 0 ? 1 : size, "new");
     if (memory == nullptr && PS4MemoryReserveRelease())
-      memory = std::malloc(size == 0 ? 1 : size);
+      memory = ps4_heap_alloc(size == 0 ? 1 : size, "new");
   }
   if (memory == nullptr)
   {
@@ -514,17 +516,16 @@ void* operator new[](std::size_t size)
 
 void* operator new(std::size_t size, std::align_val_t alignment)
 {
-  void* memory = nullptr;
   const std::size_t align = static_cast<std::size_t>(alignment);
-  int result = posix_memalign(&memory, align, size == 0 ? 1 : size);
-  if (result != 0 && size <= RESERVE_RELEASE_MAX)
+  void* memory = ps4_heap_alloc_aligned(size == 0 ? 1 : size, align, "new-aligned");
+  if (!memory && size <= RESERVE_RELEASE_MAX)
   {
     if (PS4HeapReserveRelease())
-      result = posix_memalign(&memory, align, size == 0 ? 1 : size);
-    if (result != 0 && PS4MemoryReserveRelease())
-      result = posix_memalign(&memory, align, size == 0 ? 1 : size);
+      memory = ps4_heap_alloc_aligned(size == 0 ? 1 : size, align, "new-aligned");
+    if (!memory && PS4MemoryReserveRelease())
+      memory = ps4_heap_alloc_aligned(size == 0 ? 1 : size, align, "new-aligned");
   }
-  if (result != 0)
+  if (!memory)
   {
     PS4AllocFailureWrite(size, __builtin_return_address(0));
     throw std::bad_alloc();
@@ -544,7 +545,7 @@ void* operator new[](std::size_t size, std::align_val_t alignment)
 void operator delete(void* memory) noexcept
 {
   Untrack(memory);
-  std::free(memory);
+  ps4_heap_free(memory);
 }
 
 void operator delete(void* memory, std::size_t) noexcept

@@ -33,3 +33,4 @@
 0033-ps4-heap-boundary-and-orbis-context-work-in-progress.patch
 0034-ps4-watch-aligned-texture-buffers-work-in-progress.patch
 0035-ps4-python-safe-imports-work-in-progress.patch
+0036-ps4-direct-memory-and-busy-wait-work-in-progress.patch

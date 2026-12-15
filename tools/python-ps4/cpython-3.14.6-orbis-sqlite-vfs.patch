@@ -1,0 +1,21 @@
+--- a/Modules/_sqlite/connection.c
++++ b/Modules/_sqlite/connection.c
+@@ -1880,10 +1880,17 @@
+     // Create and configure SQLite database object.
+     sqlite3 *db;
+     int rc;
++    const char *vfs = NULL;
++#ifdef __ORBIS__
++    /* Orbis has no POSIX advisory locks; the port's SQLite build registers
++     * ps4-trace (unix-dotfile + size tracking).  Use it when available. */
++    if (sqlite3_vfs_find("ps4-trace") != NULL)
++        vfs = "ps4-trace";
++#endif
+     Py_BEGIN_ALLOW_THREADS
+     rc = sqlite3_open_v2(PyBytes_AS_STRING(bytes), &db,
+                          SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE |
+-                         (uri ? SQLITE_OPEN_URI : 0), NULL);
++                         (uri ? SQLITE_OPEN_URI : 0), vfs);
+     if (rc == SQLITE_OK) {
+         (void)sqlite3_busy_timeout(db, (int)(timeout*1000));
+     }

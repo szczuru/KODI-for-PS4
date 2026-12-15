@@ -73,6 +73,13 @@ patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-platform-orbis.patch"
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-open-cloexec.patch" \
   || die "CPython Orbis file descriptor patch failed"
 
+# Match Kodi's SQLite dotfile locking on Orbis.
+patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-sqlite-vfs.patch" \
+  || die "CPython Orbis SQLite VFS patch failed"
+
+patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-thread-clock.patch" \
+  || die "CPython Orbis thread clock patch failed"
+
 CLANG_RES="$(clang -print-resource-dir)"
 # libc.a has 4-byte wchar_t wide functions for Kodi's C++ (see
 # scripts/patch-libc-wchar.sh).  CPython is 2-byte here, so route its wide
