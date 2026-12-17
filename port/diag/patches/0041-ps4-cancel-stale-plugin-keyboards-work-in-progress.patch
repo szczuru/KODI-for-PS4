@@ -1,0 +1,215 @@
+--- a/xbmc/windows/GUIMediaWindow.h
++++ b/xbmc/windows/GUIMediaWindow.h
+@@ -36,6 +36,9 @@
+   bool OnMessage(CGUIMessage& message) override;
+ 
+   // specializations of CGUIWindow
++#if defined(TARGET_PS4)
++  void FrameMove() override;
++#endif
+   void OnWindowLoaded() override;
+   void OnWindowUnload() override;
+   void OnInitWindow() override;
+--- a/xbmc/windows/GUIMediaWindow.cpp
++++ b/xbmc/windows/GUIMediaWindow.cpp
+@@ -66,6 +66,9 @@
+ #include "utils/URIUtils.h"
+ #include "utils/Variant.h"
+ #include "utils/log.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4PluginInput.h"
++#endif
+ #include "view/GUIViewState.h"
+ 
+ #define CONTROL_BTNVIEWASICONS       2
+@@ -198,8 +201,23 @@
+   return false;
+ }
+ 
++#if defined(TARGET_PS4)
++void CGUIMediaWindow::FrameMove()
++{
++  CGUIWindow::FrameMove();
++  const auto label = PS4PluginInput::tracker.PendingLabel(GetID(), PS4PluginInput::Clock::now());
++  if (!label.empty() && !CServiceBroker::GetGUI()->GetWindowManager().HasModalDialog(true))
++    CGUIDialogKaiToast::QueueNotification(
++        CGUIDialogKaiToast::Info, label,
++        CServiceBroker::GetResourcesComponent().GetLocalizeStrings().Get(20186), 1800, false);
++}
++#endif
++
+ bool CGUIMediaWindow::OnBack(int actionID)
+ {
++#if defined(TARGET_PS4)
++  PS4PluginInput::tracker.Leave(GetID());
++#endif
+   CURL filterUrl(m_strFilterPath);
+   if (actionID == ACTION_NAV_BACK &&
+       !m_vecItems->IsVirtualDirectoryRoot() &&
+@@ -218,6 +236,9 @@
+   {
+   case GUI_MSG_WINDOW_DEINIT:
+   {
++#if defined(TARGET_PS4)
++    PS4PluginInput::tracker.Leave(GetID());
++#endif
+     m_iLastControl = GetFocusedControlID();
+     CGUIWindow::OnMessage(message);
+ 
+@@ -1024,6 +1045,9 @@
+ {
+   if (iItem < 0 || iItem >= m_vecItems->Size())
+     return true;
++#if defined(TARGET_PS4)
++  PS4PluginInput::tracker.Leave(GetID());
++#endif
+ 
+   const std::shared_ptr<CProfileManager> profileManager = CServiceBroker::GetSettingsComponent()->GetProfileManager();
+ 
+@@ -1137,6 +1161,9 @@
+   else if (pItem->IsPlugin() && !pItem->GetProperty("isplayable").asBoolean())
+   {
+     bool resume = pItem->GetStartOffset() == STARTOFFSET_RESUME;
++#if defined(TARGET_PS4)
++    PS4PluginInput::Tracker::Click click(PS4PluginInput::tracker, GetID(), pItem->GetLabel());
++#endif
+     return XFILE::CPluginDirectory::RunScriptWithParams(pItem->GetURL(), resume);
+   }
+ #if defined(TARGET_ANDROID)
+@@ -1258,6 +1285,9 @@
+  */
+ bool CGUIMediaWindow::GoParentFolder()
+ {
++#if defined(TARGET_PS4)
++  PS4PluginInput::tracker.Leave(GetID());
++#endif
+   if (m_vecItems->IsVirtualDirectoryRoot())
+     return false;
+ 
+--- a/xbmc/interfaces/generic/LanguageInvokerThread.cpp
++++ b/xbmc/interfaces/generic/LanguageInvokerThread.cpp
+@@ -9,6 +9,10 @@
+ #include "LanguageInvokerThread.h"
+ 
+ #include "ScriptInvocationManager.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4PluginInput.h"
++#include "utils/log.h"
++#endif
+ 
+ #include <utility>
+ 
+@@ -46,17 +50,27 @@
+   if (m_invoker == NULL || script.empty())
+     return false;
+ 
+-  m_script = script;
+-  m_args = arguments;
++  const auto prepare = [&] {
++    m_script = script;
++    m_args = arguments;
++#if defined(TARGET_PS4)
++    if (PS4PluginInput::tracker.Start(GetId()))
++      CLog::Log(LOGINFO, "PS4 plugin action started invoker={}", GetId());
++#endif
++  };
+ 
+   if (CThread::IsRunning())
+   {
+     std::unique_lock<std::mutex> lck(m_mutex);
++    prepare();
+     m_restart = true;
+     m_condition.notify_one();
+   }
+   else
++  {
++    prepare();
+     Create();
++  }
+ 
+   //Todo wait until running
+ 
+@@ -105,6 +119,9 @@
+   {
+     m_restart = false;
+     m_invoker->Execute(m_script, m_args);
++#if defined(TARGET_PS4)
++    PS4PluginInput::tracker.Finish(GetId());
++#endif
+ 
+     if (m_invoker->GetState() != InvokerStateScriptDone)
+       m_reusable = false;
+@@ -125,6 +142,9 @@
+ 
+ void CLanguageInvokerThread::OnException()
+ {
++#if defined(TARGET_PS4)
++  PS4PluginInput::tracker.Finish(GetId());
++#endif
+   if (m_invoker == NULL)
+     return;
+ 
+--- a/xbmc/interfaces/legacy/Dialog.cpp
++++ b/xbmc/interfaces/legacy/Dialog.cpp
+@@ -32,6 +32,9 @@
+ #include "utils/Variant.h"
+ #include "utils/XTimeUtils.h"
+ #include "utils/log.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4PluginInput.h"
++#endif
+ #include "video/dialogs/GUIDialogVideoInfo.h"
+ 
+ #include <memory>
+@@ -368,6 +371,19 @@
+ 
+     String Dialog::input(const String& heading, const String& defaultt, int type, int option, int autoclose)
+     {
++#if defined(TARGET_PS4)
++      // Read the interpreter id while we still hold the Python GIL.
++      if (type == INPUT_ALPHANUM && languageHook)
++      {
++        const int id = static_cast<int>(languageHook->GetInvokerId());
++        const auto input = PS4PluginInput::tracker.Input(id);
++        if (input.tracked)
++          CLog::Log(LOGINFO, "PS4 plugin keyboard invoker={} delay_ms={} suppressed={}",
++                    id, input.elapsedMs, input.suppress);
++        if (input.suppress)
++          return emptyString;
++      }
++#endif
+       DelayedCallGuard dcguard(languageHook);
+       std::string value(defaultt);
+       KODI::TIME::SystemTime timedate;
+--- a/xbmc/interfaces/legacy/ModuleXbmc.cpp
++++ b/xbmc/interfaces/legacy/ModuleXbmc.cpp
+@@ -50,6 +50,9 @@
+ #include "utils/SystemInfo.h"
+ #include "utils/XTimeUtils.h"
+ #include "utils/log.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4PluginInput.h"
++#endif
+ 
+ #include <vector>
+ 
+@@ -107,6 +110,19 @@
+         return;
+ 
+       const std::string& execute = exec.GetFunction();
++#if defined(TARGET_PS4)
++      // A cancelled input can trigger a redirect back to the old list.
++      // Leave real cancellations, other invokers and dialog cleanup alone.
++      if (StringUtils::EqualsNoCase(execute, "container.update"))
++      {
++        auto* hook = LanguageHook::GetLanguageHook();
++        if (hook && PS4PluginInput::tracker.Suppressed(static_cast<int>(hook->GetInvokerId())))
++        {
++          CLog::Log(LOGINFO, "PS4 plugin ignored obsolete container update");
++          return;
++        }
++      }
++#endif
+       const std::vector<std::string>& params = exec.GetParams();
+ 
+       if (StringUtils::EqualsNoCase(execute, "activatewindow") ||

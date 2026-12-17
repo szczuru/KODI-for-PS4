@@ -47,6 +47,11 @@ jobs:
             -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-app-title.cpp -o /tmp/test-app-title
           /tmp/test-app-title
           python3 tools/test-ps4-launcher.py
+      - name: Test PS4 delayed plugin input and cancellation
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
+            -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-plugin-input.cpp -o /tmp/test-plugin-input
+          /tmp/test-plugin-input
       - name: Test PS4 SQLite WAL, locking and crash recovery
         run: |
           work=$(mktemp -d)
