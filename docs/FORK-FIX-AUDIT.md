@@ -207,3 +207,39 @@ The appended crash log also contains a separate SIGSEGV without a usable caller
 stack. The fixes above explain the guard abort, not every possible later crash.
 Console checks remain: normal FanFilm dependency download, InputStream DASH/HLS,
 repeated keyboard/subtitle rendering, launcher selection, and Quit/shell recovery.
+
+## 2026-12-17 upstream review and add-on startup
+
+Compared [upstream main at 59ab555](https://github.com/washaka81/KODI-for-PS4/tree/59ab555837071baaa279ee0e83110782c92e5e47)
+with the fork through 810e953. The last upstream code snapshot is
+[0.1.6-alpha-1](https://github.com/washaka81/KODI-for-PS4/releases/tag/v0.1.6-alpha-1)
+at 6fe1ed8. Only README and CHANGELOG changed after that tag. All three
+release branches are ancestors of main. The fork still descends from
+0.1.2-alpha1 and selectively incorporates later fixes.
+
+| Area | Finding and decision |
+| --- | --- |
+| 0.1.4 runtime | The fork already uses the shell exit path. Preserve the local profile, media sources, Games integration and statically linked InputStream Adaptive. |
+| 0.1.5 playback and UI | The diagnostic series already preloads glyphs, synchronizes ZIP access, releases the player wait locks and preserves the active Home controls during memory cleanup. |
+| 0.1.6 memory | Initialize the segmented heap before Python selects its allocator. Use direct memory for Python arenas and larger raw blocks. Keep the existing 112/80 MiB flexible memory thresholds. |
+| 0.1.6 threads | Adopt the 512 KiB floor and 1 MiB cap for default native stacks. Honor larger explicit requests and caller-owned stacks. Set 512 KiB independently for Python workers in each interpreter since CPython stores this value per interpreter. |
+| 0.1.6 modules | Upstream adds ctypes, bz2, zoneinfo, statistics and CJK codecs. Its ctypes path also relies on libffi closure configuration, dynamic symbol lookup and exported Python symbols. None of those modules was implicated in the settings crash. They remain outside this build. |
+| Other changes | Upstream adds a dynamic binary add-on loader, broader TLS groups, FFmpeg HTTP pooling and AudioOut changes. Evaluate these separately with add-on lifecycle, HLS and playback tests. |
+
+### Console checks
+
+Use the same profile for both builds. Run 50114536869 includes patch 0039.
+Run 50116068457 also includes the stack changes in patch 0040.
+
+1. Open Games on Home, then open the full Games list and the PS4 App
+   Launcher. Compare the same title in all views. Check the launcher icon
+   counts in media-access.log. Only compressed icon data is retained at
+   startup, up to 1 MiB per file and 32 MiB in total.
+2. Check ram.log for python-direct-ready, then open FanFilm's own settings,
+   switch tabs, close and repeat after browsing. Check Kodi's standard
+   add-on settings separately. FanFilm builds its own configuration window.
+3. If the operation fails, correlate the latest kodi.log traceback with
+   ram.log and crash.log. The earlier failure involved Python MemoryError
+   and a fatal interpreter initialization path. The local HTTP service
+   separately encountered ENOSYS in gethostname(). The fallback only
+   affects that query and leaves the requested bind address unchanged.

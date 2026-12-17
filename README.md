@@ -204,12 +204,16 @@ included. Known pending modules are `_ctypes` (libffi) and `_uuid`. See `docs/AR
 The native `LaunchPS4App` builtin works without Python and can be bound to
 a key or called from a favorite/JSON-RPC.
 
-Open **Add-ons → My add-ons → Program add-ons → PS4 App Launcher** to use
-the bundled launcher. Development builds enable it through the system addon
-manifest. At startup, the native port reads installed title IDs from `/user/app`
-in the host namespace and restores the sandbox immediately. The launcher reads
-that snapshot; restart Kodi after installing another application. Optional
-`special://userdata/ps4-apps.json` entries can supply friendly names.
+Installed applications appear on **Home → Games**, in **Games** and under
+**Add-ons → My add-ons → Program add-ons → PS4 App Launcher**.
+Development builds scan installed title IDs and names at startup and save
+the list in `/data/kodi/ps4-installed-apps.json`. To override a label,
+add an entry to `special://userdata/ps4-apps.json` with `title_id` and `name`.
+
+Kodi reads `/user/appmeta/<TITLE_ID>/icon0.png` during the scan. Compressed
+icons stay in RAM and bypass the thumbnail file cache. Missing, oversized
+or rejected icons use the default game artwork. Restart Kodi after
+installing an application or changing its icon.
 
 ## Updating Kodi
 
