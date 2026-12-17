@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 39
+patches 40
 overlay 17
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -42,6 +42,7 @@ aa39e3fea410a6b9b919d3b2933f0e931b791cc892f45b9ff8bfb174abc41bb0  patches/0035-p
 510d9cf9dfe87cc7f9898acc2ed000a72674d94e38faaa3104caa0237eb0d554  patches/0037-ps4-games-app-list-work-in-progress.patch
 c096c410595d519a6076b230588fc7170339e3ec670238b126e31c6808dbaa7e  patches/0038-ps4-launcher-installed-metadata-work-in-progress.patch
 07cc945ba870e4b39ff79d06920bc5b2201bae402e76b468caa0174c160c3e32  patches/0039-ps4-addon-runtime-and-app-icons-work-in-progress.patch
+10f1ed116429cbea0ffb2daeee74320b0f5891efda283b8dafdf01fe69b6b9f3  patches/0040-ps4-upstream-thread-stack-budget-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch

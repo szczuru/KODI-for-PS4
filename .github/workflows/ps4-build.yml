@@ -46,6 +46,7 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-app-title.cpp -o /tmp/test-app-title
           /tmp/test-app-title
+          python3 tools/test-ps4-launcher.py
       - name: Test PS4 SQLite WAL, locking and crash recovery
         run: |
           work=$(mktemp -d)
@@ -97,7 +98,7 @@ jobs:
           grep -q '^ENABLE_PYTHON:BOOL=ON$' build/kodi-ps4/CMakeCache.txt
           test -f "$DEPS_PS4/lib/libpython3.14.a"
           llvm-nm --defined-only build/kodi-core.elf > build/linked-symbols.txt
-          for symbol in ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
+          for symbol in ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
             grep -E " ${symbol}$" build/linked-symbols.txt || {
               echo "::error::Required runtime component is missing: $symbol"
               exit 1

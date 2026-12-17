@@ -1,0 +1,97 @@
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -306,26 +306,17 @@
+              : 0;
+ }
+ 
+-/* The Orbis SDK links musl, whose pthread default stack is only 128 KiB
+- * (default_attr.lo: __default_stacksize = 0x20000).  Kodi/FFmpeg threads are
+- * sized for desktop stacks and a 128 KiB stack overflows while parsing HLS or
+- * decoding video; the guard-page fault cannot run the signal handler.  Wrap
+- * pthread_create so every thread gets at least 2 MiB of stack (the measured
+- * HLS fault used ~20 KiB; 4 MiB × 34 threads exhausted flexible memory).
+- * Callers that explicitly set a larger size keep it; callers using a custom
+- * stack pointer are left untouched (pthread_attr_setstacksize fails and is
+- * ignored). */
++/* Adapted from washaka81/KODI-for-PS4 v0.1.6-alpha-1. The Orbis
++ * default (128 KiB) is small for Kodi, but a 2 MiB floor for every
++ * worker exhausts the flexible pool when services start their pools.
++ * Keep caller-owned stacks and intentional larger requests intact. */
+ extern "C" int __real_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
+                                      void* (*start)(void*), void* arg);
+ 
+ namespace
+ {
+-/* Orbis musl defaults to 128 KiB stacks; Kodi/FFmpeg threads need the same
+- * headroom as on desktop.  Keep the floor in one place so diagnostics and the
+- * wrapper cannot disagree.  The 4 MiB floor from `de`/`dg` did not stop the
+- * HLS crash and 34 threads × 4 MiB left `flex=0`; the measured faulting stack
+- * used only ~20 KiB, so `di` goes back to 2 MiB and keeps the guard canary. */
+-constexpr size_t kMinThreadStackSize = 2 * 1024 * 1024;
++constexpr size_t kMinThreadStackSize = 512 * 1024;
++constexpr size_t kMaxDefaultStackSize = 1024 * 1024;
+ 
+ int g_threadFd = -1;
+ bool g_threadEnabled = false;
+@@ -496,8 +487,6 @@
+ extern "C" int __wrap_pthread_create(pthread_t* thread, const pthread_attr_t* attr,
+                                      void* (*start)(void*), void* arg)
+ {
+-  constexpr size_t kMinStackSize = kMinThreadStackSize;
+-
+   pthread_attr_t tuned;
+   bool destroy = false;
+   if (attr)
+@@ -512,13 +501,20 @@
+   void* stackAddr = nullptr;
+   size_t attrSize = 0;
+   size_t stackSize = 0;
+-  (void)pthread_attr_getstack(&tuned, &stackAddr, &attrSize);
+-  if (pthread_attr_getstacksize(&tuned, &stackSize) != 0 || stackSize < kMinStackSize)
+-  {
+-    (void)pthread_attr_setstacksize(&tuned, kMinStackSize);
+-    stackSize = kMinStackSize;
+-  }
+-  const bool customStack = stackAddr != nullptr;
++  const bool customStack =
++      pthread_attr_getstack(&tuned, &stackAddr, &attrSize) == 0 && stackAddr != nullptr;
++  if (customStack)
++    stackSize = attrSize;
++  else if (pthread_attr_getstacksize(&tuned, &stackSize) == 0)
++  {
++    size_t target = stackSize;
++    if (target < kMinThreadStackSize)
++      target = kMinThreadStackSize;
++    else if (!attr && target > kMaxDefaultStackSize)
++      target = kMaxDefaultStackSize;
++    if (target != stackSize && pthread_attr_setstacksize(&tuned, target) == 0)
++      stackSize = target;
++  }
+ 
+   pthread_once(&g_threadOnce, ThreadCanaryInit);
+   ThreadCanaryContext* context = nullptr;
+--- a/xbmc/interfaces/python/XBPython.cpp
++++ b/xbmc/interfaces/python/XBPython.cpp
+@@ -246,6 +246,9 @@
+     m_bindingModulesLoaded = false;
+     return;
+   }
++  // The FreeBSD CPython default is 4 MiB per threading.Thread.
++  if (PyThread_set_stacksize(512 * 1024) != 0)
++    CLog::Log(LOGWARNING, "PS4 Python: cannot set main interpreter thread stack size");
+   ps4_ram_log_stats(direct ? "python-direct-ready" : "python-libc-ready");
+ #else
+   Py_Initialize();
+--- a/xbmc/interfaces/python/PythonInvoker.cpp
++++ b/xbmc/interfaces/python/PythonInvoker.cpp
+@@ -190,6 +190,10 @@
+                   status.err_msg ? status.err_msg : "unknown");
+         return false;
+       }
++      // CPython keeps this setting per interpreter. Apply it before the
++      // add-on starts any workers, while its thread state is current.
++      if (PyThread_set_stacksize(512 * 1024) != 0)
++        CLog::Log(LOGWARNING, "PS4 Python: cannot set add-on thread stack size");
+       PyEval_ReleaseThread(l_threadState);
+ #else
+       l_threadState = Py_NewInterpreter();
