@@ -105,9 +105,12 @@ CFLAGS="--target=x86_64-pc-freebsd12-elf -fPIC -fshort-wchar -fno-builtin-wcslen
 -isystem $PS4SDK/include/c++/v1 -isystem $STAGE_SDK \
 -isystem $CLANG_RES/include -I$DEPS_PS4/include -D__ORBIS__ -D_BSD_SOURCE \
 -D_XOPEN_SOURCE=700 -D_POSIX_C_SOURCE=200809L $WCHAR_RENAMES"
+# The SDK's resolvconf.o needs sceNetGetDnsInfo even in configure tests.
+# A false negative selects CPython's fake_getaddrinfo, which calls the
+# non-reentrant gethostbyname with the GIL released.
 LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \
 -Wl,--script,$PS4SDK/link.x -Wl,--eh-frame-hdr -L$PS4SDK/lib \
--L$DEPS_PS4/lib -lc -lkernel -lc++"
+-L$DEPS_PS4/lib -lc -lkernel -lc++ -lSceNet -lSceNetCtl"
 
 (
   cd "$BUILD"
@@ -123,11 +126,29 @@ LDFLAGS="-nostdlib -fuse-ld=lld -pie -Wl,-m,elf_x86_64 \
     --with-openssl="$DEPS_PS4" --without-readline --disable-ipv6 \
     > configure.log 2>&1 || { tail -40 configure.log; die "CPython configure failed"; }
 
+  for feature in HAVE_GETADDRINFO HAVE_GETNAMEINFO HAVE_GETHOSTBYNAME_R_6_ARG; do
+    grep -qx "#define $feature 1" pyconfig.h || {
+      grep -E 'getaddrinfo|getnameinfo|gethostbyname_r|sceNetGetDnsInfo' configure.log | tail -15
+      die "Orbis Python resolver probe failed: $feature"
+    }
+  done
+
   cp "$TOOLS/Setup.local" Modules/Setup.local
 
   log "compilando libpython3.14.a"
   make -j"$(nproc)" libpython3.14.a CFLAGS="$CFLAGS -include $TOOLS/ps4_stat_fix.h" > build.log 2>&1 \
     || { tail -60 build.log; die "CPython build failed"; }
+
+  # Verify the calls emitted for _socket itself, independently of other
+  # libraries in Kodi which also use the SDK resolver.
+  llvm-nm --undefined-only Modules/socketmodule.o > socket-imports.txt
+  for symbol in getaddrinfo freeaddrinfo getnameinfo gethostbyname_r gethostbyaddr_r; do
+    grep -Eq " U ${symbol}$" socket-imports.txt || die "Missing native _socket import: $symbol"
+  done
+  if grep -Eq ' U (gethostbyname2?|gethostbyaddr)$' socket-imports.txt; then
+    die "Unsafe non-reentrant lookup in _socket"
+  fi
+  log "Verified native Python DNS and reentrant host lookups"
 
   # libmpdec and HACL are static helper archives in a normal shared build.
   # Merge them into libpython for the static PS4 link, renaming the libmpdec

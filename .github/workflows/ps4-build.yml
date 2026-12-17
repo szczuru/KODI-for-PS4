@@ -67,7 +67,7 @@ jobs:
           key: ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-${{ github.run_id }}
           restore-keys: |
             ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-
-            ps4-deps-v1-Linux-5f1920386d066160a9fd0befa78fff68d14e884c1e2d5fa359209945ab7f3196-49644558103
+            ps4-deps-v1-Linux-cac9ecd0e9471c28f3f549e09e4bea107c3320857dcea845502359bf27c78f5d-50116068457
       - name: Restore compiled objects
         id: objects
         uses: actions/cache/restore@v4
@@ -98,7 +98,11 @@ jobs:
           grep -q '^ENABLE_PYTHON:BOOL=ON$' build/kodi-ps4/CMakeCache.txt
           test -f "$DEPS_PS4/lib/libpython3.14.a"
           llvm-nm --defined-only build/kodi-core.elf > build/linked-symbols.txt
-          for symbol in ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
+          if grep -E ' fake_(getaddrinfo|getnameinfo)([.]|$)' build/linked-symbols.txt; then
+            echo "::error::CPython was linked with a fallback resolver"
+            exit 1
+          fi
+          for symbol in getaddrinfo freeaddrinfo getnameinfo ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
             grep -E " ${symbol}$" build/linked-symbols.txt || {
               echo "::error::Required runtime component is missing: $symbol"
               exit 1
