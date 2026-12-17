@@ -1,0 +1,39 @@
+--- a/Python/pylifecycle.c
++++ b/Python/pylifecycle.c
+@@ -2313,7 +2313,9 @@
+     PyInterpreterState *interp;
+     status = _PyInterpreterState_New(save_tstate, &interp);
+     if (interp == NULL) {
+-        goto error;
++        // The caller is still attached here. Do not attach it twice.
++        *tstate_p = NULL;
++        return status;
+     }
+     _PyInterpreterState_SetWhence(interp, whence);
+     interp->_ready = 1;
+@@ -2354,7 +2356,7 @@
+     // didn't depend on interp->feature_flags being set already.
+     status = _PyObject_InitState(interp);
+     if (_PyStatus_EXCEPTION(status)) {
+-        return status;
++        goto error;
+     }
+ 
+     // initialize the interp->obmalloc state.  This must be done after
+--- a/Modules/socketmodule.c
++++ b/Modules/socketmodule.c
+@@ -5899,6 +5899,14 @@
+     int res;
+     Py_BEGIN_ALLOW_THREADS
+     res = gethostname(buf, (int) sizeof buf - 1);
++#ifdef __ORBIS__
++    // http.server asks for the local hostname after binding its socket.
++    // Orbis libc may implement this query as a stub. Preserve other errors.
++    if (res < 0 && errno == ENOSYS) {
++        memcpy(buf, "localhost", sizeof("localhost"));
++        res = 0;
++    }
++#endif
+     Py_END_ALLOW_THREADS
+     if (res < 0)
+         return set_error();

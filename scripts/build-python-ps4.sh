@@ -80,6 +80,9 @@ patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-sqlite-vfs.patc
 patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-${VERSION}-orbis-thread-clock.patch" \
   || die "CPython Orbis thread clock patch failed"
 
+patch -d "$SRC" -p1 --forward < "$TOOLS/cpython-$VERSION-orbis-addon-runtime.patch" \
+  || die "CPython Orbis add-on runtime patch failed"
+
 CLANG_RES="$(clang -print-resource-dir)"
 # libc.a has 4-byte wchar_t wide functions for Kodi's C++ (see
 # scripts/patch-libc-wchar.sh).  CPython is 2-byte here, so route its wide

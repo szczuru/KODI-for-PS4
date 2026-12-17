@@ -41,7 +41,7 @@ jobs:
           glslangValidator --version
       - name: Test segmented PS4 heap with ASan and UBSan
         run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
-      - name: Test PS4 app metadata and JSON escaping
+      - name: Test PS4 app metadata, icons and JSON escaping
         run: |
           g++ -std=c++17 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-app-title.cpp -o /tmp/test-app-title
@@ -66,7 +66,7 @@ jobs:
           key: ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-${{ github.run_id }}
           restore-keys: |
             ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-
-            ps4-deps-v1-Linux-7a3d00395bbb52c5fc3011d0d71d1bfaf02d42d15c5cfdac4dff37adf72c753b-49636174412
+            ps4-deps-v1-Linux-5f1920386d066160a9fd0befa78fff68d14e884c1e2d5fa359209945ab7f3196-49644558103
       - name: Restore compiled objects
         id: objects
         uses: actions/cache/restore@v4

@@ -10,7 +10,7 @@ ADDON = xbmcaddon.Addon()
 APPS_JSON = "special://userdata/ps4-apps.json"
 
 
-def load_json_apps(source=APPS_JSON):
+def load_json_apps(source=APPS_JSON, icons=None):
     path = xbmcvfs.translatePath(source)
     try:
         with open(path, "r", encoding="utf-8") as handle:
@@ -26,6 +26,8 @@ def load_json_apps(source=APPS_JSON):
         if len(title_id) != 9 or not title_id.isascii() or not title_id.isalnum():
             continue
         name = str(entry.get("name", title_id)).strip() or title_id
+        if icons is not None and entry.get("icon") is True:
+            icons.add(title_id)
         apps.append((name, title_id))
     return apps
 
@@ -56,7 +58,9 @@ def merge_apps(primary, fallback):
 def main():
     # Native startup enumerates /user/app outside the sandbox, then restores
     # credentials. Python must not change process-wide root while jobs run.
-    apps = merge_apps(load_json_apps(), load_json_apps("/data/kodi/ps4-installed-apps.json"))
+    icons = set()
+    installed = load_json_apps("/data/kodi/ps4-installed-apps.json", icons)
+    apps = merge_apps(load_json_apps(), installed)
     apps = merge_apps(apps, scan_installed_apps())
     apps = sorted(
         ((name, title_id) for name, title_id in apps if title_id != "FGNM00012"),
@@ -71,8 +75,13 @@ def main():
         )
         return
 
-    labels = [name for name, _ in apps]
-    index = xbmcgui.Dialog().select(ADDON.getAddonInfo("name"), labels)
+    labels = []
+    for name, title_id in apps:
+        item = xbmcgui.ListItem(label=name, label2=title_id)
+        icon = f"/user/appmeta/{title_id}/icon0.png" if title_id in icons else "DefaultAddonGame.png"
+        item.setArt({"icon": icon, "thumb": icon})
+        labels.append(item)
+    index = xbmcgui.Dialog().select(ADDON.getAddonInfo("name"), labels, useDetails=True)
     if index < 0:
         return
 

@@ -1,10 +1,46 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PS4AppTitle.h"
+#include "PS4AppIcons.h"
 #include <cassert>
 #include <initializer_list>
 
+static void TestIcons()
+{
+  PS4AppIcons::Snapshot store;
+  unsigned char png[] = {
+      137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
+      73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+      8, 4, 0, 0, 0, 181, 28, 12, 2, 0, 0, 0,
+      11, 73, 68, 65, 84, 120, 218, 99, 100, 248, 15, 0,
+      1, 5, 1, 1, 39, 24, 227, 102, 0, 0, 0, 0,
+      73, 69, 78, 68, 174, 66, 96, 130,
+  };
+  const char* path = "/user/appmeta/CUSA12345/icon0.png";
+  unsigned char buffer[sizeof(png)];
+  auto allocate = [&](size_t n) { assert(n == sizeof(buffer)); return buffer; };
+  assert(!store.Find(path));
+  for (size_t size = 0; size < sizeof(png); ++size)
+    assert(!store.Add(path, png, size, allocate));
+  assert(!store.Add(path, png, PS4AppIcons::MAX_BYTES + 1, allocate));
+  png[16] = 1;
+  assert(!store.Add(path, png, sizeof(png), allocate));
+  png[16] = 0;
+  assert(!store.Add(path, png, sizeof(png), [](size_t) -> void* { return nullptr; }));
+  assert(store.Add(path, png, sizeof(png), allocate));
+  png[0] = 0;
+  const auto* icon = store.Find(path);
+  assert(icon && icon->data[0] == 137 && icon->size == sizeof(png));
+  assert(!store.Find("/user/appmeta/CUSA12346/icon0.png"));
+  assert(!store.Find("/user/appmeta/CUSA12345/icon1.png"));
+  assert(store.count == 1 && store.used == sizeof(png));
+  png[0] = 137;
+  store.used = PS4AppIcons::BUDGET;
+  assert(!store.Add(path, png, sizeof(png), allocate));
+}
+
 int main(int argc, char** argv)
 {
+  TestIcons();
   unsigned char data[80] = {0,'P','S','F', 1,1,0,0, 36,0,0,0, 44,0,0,0, 1,0,0,0,
                             0,0,4,2, 24,0,0,0, 36,0,0,0, 0,0,0,0};
   std::memcpy(data + 36, "TITLE", 6);

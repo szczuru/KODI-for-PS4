@@ -1,0 +1,283 @@
+--- a/xbmc/interfaces/python/XBPython.cpp
++++ b/xbmc/interfaces/python/XBPython.cpp
+@@ -61,6 +61,18 @@
+     originalArena.free(originalArena.ctx, p, bytes);
+ }
+ 
++// Objects >512 bytes bypass pymalloc, including most code and module buffers.
++// Keep those off the limited pool shared with libc and pthread stacks.
++void* PythonRaw(size_t bytes)
++{
++  if (bytes > 512)
++  {
++    if (void* p = ps4_ram_alloc_ex(bytes, "python-raw", PS4_RAM_DEFAULT, PS4_RAM_DOMAIN_P2))
++      return p;
++  }
++  return ps4_heap_alloc(bytes, "python-fallback");
++}
++
+ void InstallPythonHeap()
+ {
+   // CPython can map pymalloc arenas separately from the RAW allocator.
+@@ -76,18 +88,18 @@
+ 
+   PyMemAllocatorEx raw{
+       nullptr,
+-      [](void*, size_t size) { return ps4_heap_alloc(size, "python-raw"); },
++      [](void*, size_t size) { return PythonRaw(size); },
+       [](void*, size_t count, size_t size) -> void* {
+         if (size && count > SIZE_MAX / size)
+           return nullptr;
+         const size_t bytes = count * size;
+-        void* p = ps4_heap_alloc(bytes, "python-calloc");
++        void* p = PythonRaw(bytes);
+         if (p && bytes)
+           std::memset(p, 0, bytes);
+         return p;
+       },
+       [](void*, void* p, size_t size) {
+-        return ps4_heap_realloc(p, size ? size : 1, "python-realloc");
++        return p ? ps4_heap_realloc(p, size ? size : 1, "python-realloc") : PythonRaw(size);
+       },
+       [](void*, void* p) { ps4_heap_free(p); }};
+   PyMem_SetAllocator(PYMEM_DOMAIN_RAW, &raw);
+@@ -154,6 +166,9 @@
+   // Keep CPython away from the host locale, stdio and signal handlers.  The
+   // Orbis libc has partial locale/signal support and the default
+   // Py_Initialize() path can fault during pre-configuration.
++  // Stage one can construct Python before the UI memory reserve exists.
++  // Choose the allocator once, before Py_PreInitialize reads the environment.
++  PS4RamHeapInit();
+   const bool direct = ps4_heap_enabled();
+   setenv("PYTHONUTF8", "1", 1);
+   setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
+@@ -161,6 +176,7 @@
+ 
+   PyPreConfig preConfig;
+   PyPreConfig_InitPythonConfig(&preConfig);
++  preConfig.allocator = direct ? PYMEM_ALLOCATOR_PYMALLOC : PYMEM_ALLOCATOR_MALLOC;
+   preConfig.configure_locale = 0;
+   preConfig.utf8_mode = 1;
+   PyStatus status = Py_PreInitialize(&preConfig);
+@@ -230,6 +246,7 @@
+     m_bindingModulesLoaded = false;
+     return;
+   }
++  ps4_ram_log_stats(direct ? "python-direct-ready" : "python-libc-ready");
+ #else
+   Py_Initialize();
+ #endif
+--- a/xbmc/interfaces/python/PythonInvoker.cpp
++++ b/xbmc/interfaces/python/PythonInvoker.cpp
+@@ -172,6 +172,26 @@
+       }
+ 
+       PyEval_RestoreThread(m_mainThreadState);
++#if defined(__ORBIS__) && PY_VERSION_HEX >= 0x030C0000
++      // Py_NewInterpreter calls Py_ExitStatusException on initialization
++      // errors. Keep the same shared-GIL configuration but fail this job only.
++      const PyInterpreterConfig config = _PyInterpreterConfig_LEGACY_INIT;
++      const PyStatus status = Py_NewInterpreterFromConfig(&l_threadState, &config);
++      if (PyStatus_Exception(status) || !l_threadState)
++      {
++        // CPython restores the calling thread state on failure.
++        PyErr_Clear();
++        PyThreadState_Clear(m_mainThreadState);
++        PyThreadState_DeleteCurrent();
++        m_mainThreadState = nullptr;
++        setState(InvokerStateFailed);
++        CLog::Log(LOGERROR, "CPythonInvoker({}, {}): interpreter init failed in {}: {}",
++                  GetId(), m_sourceFile, status.func ? status.func : "unknown",
++                  status.err_msg ? status.err_msg : "unknown");
++        return false;
++      }
++      PyEval_ReleaseThread(l_threadState);
++#else
+       l_threadState = Py_NewInterpreter();
+       PyEval_ReleaseThread(l_threadState);
+       if (l_threadState == NULL)
+@@ -184,6 +204,7 @@
+         m_mainThreadState = nullptr;
+         return false;
+       }
++#endif
+       newInterp = true;
+     }
+     else
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -1,5 +1,8 @@
+ /* SPDX-License-Identifier: GPL-2.0-or-later */
+ #include "PS4AppTitle.h"
++#include "PS4AppIcons.h"
++#include "PS4RamHeap.h"
++#include <cstdlib>
+ #include <cerrno>
+ #include <cstdio>
+ #include <cstring>
+@@ -19,11 +22,24 @@
+ 
+ namespace
+ {
++PS4AppIcons::Snapshot appIcons;
++}
++
++const PS4AppIcons::Icon* PS4AppIcons::Find(std::string_view path)
++{
++  return appIcons.Find(path);
++}
++
++namespace
++{
+ struct InstalledApps
+ {
+   char ids[512][10]{};
+   char names[512][512]{};
+   PS4AppTitle::Stats stats[PS4AppTitle::sourceCount]{};
++  bool hasIcon[512]{};
++  unsigned missingIcons{0};
++  unsigned skippedIcons{0};
+   unsigned named{0};
+   unsigned count{0};
+   int error{0};
+@@ -51,6 +67,33 @@
+ 
+   // Finish enumeration before opening metadata: a missing SFO must not
+   // change the readdir error or discard the rest of the application list.
++  // Only keep the compressed PNG. Texture workers may no longer be able
++  // to open the original path after startup. Do not retain open files.
++  auto* scratch = static_cast<unsigned char*>(std::malloc(PS4AppIcons::MAX_BYTES + 1));
++  for (unsigned i = 0; scratch && i < apps.count; ++i)
++  {
++    char path[64];
++    snprintf(path, sizeof(path), "/user/appmeta/%s/icon0.png", apps.ids[i]);
++    const int fd = open(path, O_RDONLY);
++    if (fd < 0)
++    {
++      ++apps.missingIcons;
++      continue;
++    }
++    const size_t n = PS4AppTitle::Read(fd, scratch, PS4AppIcons::MAX_BYTES + 1);
++    close(fd);
++    apps.hasIcon[i] = appIcons.Add(path, scratch, n, [](size_t bytes) {
++      return ps4_heap_enabled()
++                 ? ps4_ram_alloc_ex(bytes, "app-icon", PS4_RAM_DEFAULT, PS4_RAM_DOMAIN_P4)
++                 : std::malloc(bytes);
++    });
++    if (!apps.hasIcon[i])
++      ++apps.skippedIcons;
++  }
++  if (!scratch)
++    apps.skippedIcons = apps.count;
++  std::free(scratch);
++
+   static unsigned char sfo[64 * 1024];
+   for (unsigned i = 0; i < apps.count; ++i)
+   {
+@@ -77,7 +120,11 @@
+   apps.error = 0;
+   for (auto& stat : apps.stats) stat = {};
+   std::memset(apps.names, 0, sizeof(apps.names));
++  PS4RamHeapInit();
+   const int result = PS4WithHostRoot(ReadInstalledApps, &apps);
++  if (log)
++    fprintf(log, "launcher icons loaded=%zu bytes=%zu missing=%u skipped=%u\n",
++            appIcons.count, appIcons.used, apps.missingIcons, apps.skippedIcons);
+   if (log)
+     fprintf(log, "launcher scan root=%d directory=%d count=%u named=%u\n", result, apps.error, apps.count, apps.named);
+   if (log)
+@@ -94,6 +141,8 @@
+   {
+     fprintf(output, "%s{\"title_id\":\"%s\"", i ? "," : "", apps.ids[i]);
+     PS4AppTitle::WriteName(output, apps.names[i]);
++    if (apps.hasIcon[i])
++      fputs(",\"icon\":true", output);
+     fputc('}', output);
+   }
+   fputs("]\n", output);
+--- a/xbmc/platform/ps4/PS4Launcher.cpp
++++ b/xbmc/platform/ps4/PS4Launcher.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "PS4Launcher.h"
++#include "PS4AppIcons.h"
+ 
+ #include "FileItem.h"
+ #include "FileItemList.h"
+@@ -75,7 +76,14 @@
+     auto item = std::make_shared<CFileItem>("addons://ps4apps/" + id, false);
+     item->SetLabel(label);
+     item->SetLabelPreformatted(true);
+-    item->SetArt("icon", "DefaultAddonGame.png");
++    const std::string icon = "/user/appmeta/" + id + "/icon0.png";
++    if (PS4AppIcons::Find(icon))
++    {
++      item->SetArt("icon", icon);
++      item->SetArt("thumb", icon);
++    }
++    else
++      item->SetArt("icon", "DefaultAddonGame.png");
+     item->SetProperty("ps4.titleid", id);
+     items.Add(item);
+   }
+--- a/xbmc/guilib/Texture.cpp
++++ b/xbmc/guilib/Texture.cpp
+@@ -10,6 +10,9 @@
+ 
+ #include "DDSImage.h"
+ #include "ServiceBroker.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4AppIcons.h"
++#endif
+ #include "URL.h"
+ #include "commons/ilog.h"
+ #include "filesystem/File.h"
+@@ -102,6 +105,19 @@
+                                                  CAspectRatio::AspectRatio aspectRatio,
+                                                  const std::string& strMimeType)
+ {
++#if defined(TARGET_PS4)
++  if (const auto* icon = PS4AppIcons::Find(texturePath))
++  {
++    auto texture = LoadFromFileInMemory(icon->data, icon->size, "image/png",
++                                       idealWidth && idealWidth < 256 ? idealWidth : 256,
++                                       idealHeight && idealHeight < 256 ? idealHeight : 256,
++                                       aspectRatio);
++    if (texture)
++      return texture;
++    CLog::Log(LOGWARNING, "PS4: failed to decode application icon");
++    return {};
++  }
++#endif
+ #if defined(TARGET_ANDROID)
+   CURL url(texturePath);
+   if (url.IsProtocol("androidapp"))
+--- a/xbmc/TextureCache.cpp
++++ b/xbmc/TextureCache.cpp
+@@ -8,8 +8,11 @@
+ 
+ #include "TextureCache.h"
+ 
+ #include "ServiceBroker.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4AppIcons.h"
++#endif
+ #include "TextureCacheJob.h"
+ #include "URL.h"
+ #include "commons/ilog.h"
+ #include "dialogs/GUIDialogProgress.h"
+@@ -105,8 +108,13 @@
+ }
+ 
+ bool CTextureCache::IsCachedImage(const std::string &url) const
+ {
++#if defined(TARGET_PS4)
++  // Already available in memory. Do not generate a second file in Thumbnails.
++  if (PS4AppIcons::Find(url))
++    return true;
++#endif
+   if (url.empty())
+     return false;
+ 
+   if (!CURL::IsFullPath(url))
