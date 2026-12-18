@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "PS4Socket.cpp"
+#include "PS4RuntimePolicy.h"
 
 #include <cassert>
 #include <cerrno>
@@ -36,8 +37,38 @@ extern "C" ssize_t __real_recvmsg(int fd, msghdr* msg, int flags)
   return 3;
 }
 
+static int forwarded;
+extern "C" int __real_setsockopt(int fd, int level, int name, const void* value, socklen_t len)
+{
+  assert(fd == 7 && len == sizeof(int) && *static_cast<const int*>(value) == 1);
+  assert((level == IPPROTO_TCP && name == TCP_NODELAY) || level == SOL_SOCKET);
+  ++forwarded;
+  return 0;
+}
+
 int main()
 {
+  using namespace PS4Runtime;
+  static_assert(CanInstall(2 * MiB, 37 * MiB, InstallDirect(4030 * MiB, 4352 * MiB, 256 * MiB)));
+  static_assert(CanInstall(40 * MiB, 37 * MiB, 1024 * MiB));
+  static_assert(!CanInstall(40 * MiB, 37 * MiB, 0));
+  static_assert(!CanInstall(0, 4 * MiB, 4096 * MiB));
+  static_assert(!CanInstall(UINT64_MAX, 40 * MiB, 4030 * MiB));
+  static_assert(InstallDirect(4096 * MiB, 256 * MiB, 256 * MiB) == 0);
+  static_assert(InstallDirect(255 * MiB, 4096 * MiB, 0) == 0);
+  static_assert(InstallDirect(512 * MiB, 4096 * MiB, 0) == 256 * MiB);
+  const int one = 1;
+  const int unsupported[] = {4, 5, 6, 12, 16, 17, 18};
+  for (int name : unsupported)
+  {
+    assert(__wrap_setsockopt(7, IPPROTO_TCP, name, &one, sizeof(one)) == -1);
+    assert(errno == ENOPROTOOPT);
+  }
+  assert(__wrap_setsockopt(7, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one)) == 0);
+  assert(__wrap_setsockopt(7, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one)) == 0);
+  assert(__wrap_setsockopt(7, SOL_SOCKET, 4, &one, sizeof(one)) == 0);
+  assert(forwarded == 3);
+
   // Exercise all combinations, including collisions such as WAITALL and DONTWAIT.
   constexpr int sdk[] = {MSG_EOR, MSG_TRUNC, MSG_CTRUNC, MSG_WAITALL, MSG_DONTWAIT, MSG_NOSIGNAL};
   constexpr int bsd[] = {8, 16, 32, 64, 128, 0x20000};

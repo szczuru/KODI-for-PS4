@@ -1,0 +1,374 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,6 +531,7 @@
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+   target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort
++    -Wl,--wrap=setsockopt
+     -Wl,--wrap=send,--wrap=recv,--wrap=sendto,--wrap=recvfrom,--wrap=sendmsg,--wrap=recvmsg
+     -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep
+     -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
+--- a/xbmc/addons/AddonInstaller.cpp
++++ b/xbmc/addons/AddonInstaller.cpp
+@@ -45,6 +45,8 @@
+ #include "utils/StringUtils.h"
+ #if defined(TARGET_PS4)
+ #include "platform/ps4/PS4MemCanary.h"
++#include "platform/ps4/PS4RamHeap.h"
++#include "platform/ps4/PS4RuntimePolicy.h"
+ #endif
+ #include "utils/URIUtils.h"
+ #include "utils/Variant.h"
+@@ -697,18 +699,23 @@
+ bool CAddonInstallJob::DoWork()
+ {
+ #if defined(TARGET_PS4)
+-  /* Resolving/installing an addon builds CAddonRepos, parses the repository
+-   * JSON and can start CPython.  First release Home/PVR/texture caches; only
+-   * abort if the heap is still too small after that.  The abort is a safety
+-   * net, not the final behaviour: full add-on support must make room. */
+-  if (KODI::MEMORY::GetAvailableFlexibleMemorySize() < 192ULL * 1024ULL * 1024ULL)
++  const uint64_t package = m_addon->PackageSize();
++  const uint64_t direct = ps4_heap_enabled()
++      ? PS4Runtime::InstallDirect(KODI::MEMORY::GetAvailableDirectMemorySize(),
++                                  ps4_ram_arena_cap(), ps4_ram_mapped()) : 0;
++  uint64_t flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
++  if (!PS4Runtime::CanInstall(package, flexible, direct))
++  {
+     PS4MemoryReleaseForPlayback();
+-  const uint64_t flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
+-  if (flexible > 0 && flexible < 64ULL * 1024ULL * 1024ULL)
+-  {
+-    CLog::Log(LOGERROR,
+-              "PS4 addon install: flex={} MB below 64 MB after releasing caches; aborting {}",
+-              flexible / (1024ULL * 1024ULL), m_addon->ID());
++    flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
++  }
++  const bool allowed = PS4Runtime::CanInstall(package, flexible, direct);
++  CLog::Log(LOGINFO, "PS4 install budget addon={} package_kb={} flex_mb={} arena_mb={} allowed={}",
++            m_addon->ID(), package / 1024, flexible / PS4Runtime::MiB,
++            direct / PS4Runtime::MiB, allowed);
++  if (!allowed)
++  {
++    CLog::Log(LOGERROR, "PS4 insufficient install memory for {}", m_addon->ID());
+     ReportInstallError(m_addon->ID(), m_addon->ID());
+     return false;
+   }
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -32,6 +32,7 @@
+ #if defined(TARGET_PS4)
+ #include "platform/ps4/PS4AllocTrace.h"
+ #include "platform/ps4/PS4MemCanary.h"
++#include "platform/ps4/PS4RuntimePolicy.h"
+ #endif
+ #include "addons/AddonManager.h"
+ #include "addons/AddonSystemSettings.h"
+@@ -2022,6 +2023,9 @@
+     }
+ 
+     m_bStop = true;
++#if defined(TARGET_PS4)
++    PS4Runtime::stopping.store(true);
++#endif
+     // Add this here to keep the same ordering behaviour for now
+     // Needs cleaning up
+     CServiceBroker::GetAppMessenger()->Stop();
+--- a/xbmc/TextureCacheJob.cpp
++++ b/xbmc/TextureCacheJob.cpp
+@@ -22,7 +22,13 @@
+ #include "pictures/Picture.h"
+ #include "settings/AdvancedSettings.h"
+ #include "settings/SettingsComponent.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4RuntimePolicy.h"
++#endif
+ #include "utils/Mime.h"
++#if defined(TARGET_PS4)
++#include "utils/MemUtils.h"
++#endif
+ #include "utils/StringUtils.h"
+ #include "utils/URIUtils.h"
+ #include "utils/log.h"
+@@ -62,6 +68,17 @@
+ {
+   if (ShouldCancel(0, 0))
+     return false;
++
++#if defined(TARGET_PS4)
++  // Under pressure do not queue hundreds of speculative repository icon
++  // downloads. Foreground image reads and already cached artwork still work.
++  if (PS4Runtime::stopping.load())
++    return false;
++  const IMAGE_FILES::CImageFileURL background{m_url};
++  if (StringUtils::StartsWithNoCase(background.GetTargetFile(), "https://mirrors.kodi.tv/addons/") &&
++      KODI::MEMORY::GetAvailableFlexibleMemorySize() < 64 * PS4Runtime::MiB)
++    return false;
++#endif
+ 
+   // check whether we need cache the job anyway
+   bool needsRecaching = false;
+@@ -214,6 +231,12 @@
+ 
+   auto texture = CTexture::LoadFromFile(imageURL.GetTargetFile(), maxWidth, maxHeight,
+                                         CAspectRatio::KEEP, file.GetMimeType());
++#if defined(TARGET_PS4)
++  // A failed remote icon GET must not cause another HEAD and a second GET.
++  if (!texture && StringUtils::StartsWithNoCase(imageURL.GetTargetFile(),
++                                              "https://mirrors.kodi.tv/addons/"))
++    return {};
++#endif
+   if (!texture && !namedType.empty())
+   {
+     // The extension named a type that couldn't be read, so the source may be serving another and
+--- a/xbmc/filesystem/CurlFile.cpp
++++ b/xbmc/filesystem/CurlFile.cpp
+@@ -58,6 +58,9 @@
+ #include "DllLibCurl.h"
+ #include "ShoutcastFile.h"
+ #include "utils/CharsetConverter.h"
++#if defined(TARGET_PS4)
++#include "platform/ps4/PS4RuntimePolicy.h"
++#endif
+ #include "utils/log.h"
+ #include "utils/StringUtils.h"
+ 
+@@ -210,11 +213,8 @@
+ 
+ int PS4NetBufferBytes()
+ {
+-  /* 256 KiB is the stability default: 0.1.1r with 256 KiB kept flex at
+-   * ~83 MB and ran 24 min without a crash, while 1 MiB (actual 512 KiB)
+-   * pushed flex to ~56 MB and the next GUI string allocation failed.  The
+-   * buffers compete with the flexible pool; larger values remain an opt-in
+-   * tradeoff through /data/kodi/net-buffer-kb (64..2048 KiB). */
++  // Many add-on requests coexist. Keep the larger receive window for
++  // sequential reads but avoid reserving the same size for short requests.
+   static const int bytes = []()
+   {
+     int kb = PS4NetInt("PS4_NET_BUFFER_KB", "/data/kodi/net-buffer-kb", 256);
+@@ -835,7 +835,15 @@
+ 
+   const curl_socket_t fd = socket(address->family, type, address->protocol);
+   if (fd == CURL_SOCKET_BAD)
++  {
++    const int error = errno;
++    static std::atomic<int> failures{0};
++    if (failures.fetch_add(1) < 8)
++      CLog::Log(LOGWARNING, "PS4 socket create failed family={} type={} errno={}",
++                address->family, type, error);
++    errno = error;
+     return CURL_SOCKET_BAD;
++  }
+ 
+   /* Ask the console for the configured network policy class and priority.
+    * This is the same socket option libSceHttp exposes as
+@@ -861,10 +869,7 @@
+    * profile for diagnostics. */
+   const int one = 1;
+   const int recvBuffer = PS4NetBufferBytes();
+-  const int sendBuffer = PS4NetBufferBytes();
+-  const int keepIdle = 30;
+-  const int keepInterval = 10;
+-  const int keepCount = 3;
++  const int sendBuffer = std::min(recvBuffer, 64 * 1024);
+   (void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &recvBuffer, sizeof(recvBuffer));
+   (void)setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sendBuffer, sizeof(sendBuffer));
+   (void)setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+@@ -881,38 +886,11 @@
+     }
+   }
+   (void)setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &one, sizeof(one));
+-#ifdef TCP_KEEPIDLE
+-  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &keepIdle, sizeof(keepIdle));
+-#endif
+-  /* Thin-stream tuning: the HLS fetches are small (a few MB) on a lossy
+-   * 2.4 GHz link.  These Linux-derived options reduce the retransmission
+-   * timeout and disable delayed ACKs, mirroring what a Pi/Linux stack does
+-   * by default and improving cadence on the Orbis TCP stack.  Best-effort:
+-   * the kernel may ignore unknown options. */
+-#ifdef TCP_QUICKACK
+-  {
+-    const int rc = setsockopt(fd, IPPROTO_TCP, TCP_QUICKACK, &one, sizeof(one));
+-    CLog::Log(LOGINFO, "PS4TCP: curl quickack rc={} errno={}", rc, rc ? errno : 0);
+-  }
+-#endif
+-#ifdef TCP_THIN_LINEAR_TIMEOUTS
+-  (void)setsockopt(fd, IPPROTO_TCP, TCP_THIN_LINEAR_TIMEOUTS, &one, sizeof(one));
+-#endif
+-#ifdef TCP_THIN_DUPACK
+-  (void)setsockopt(fd, IPPROTO_TCP, TCP_THIN_DUPACK, &one, sizeof(one));
+-#endif
+-#ifdef TCP_KEEPINTVL
+-  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &keepInterval, sizeof(keepInterval));
+-#endif
+-#ifdef TCP_KEEPCNT
+-  (void)setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &keepCount, sizeof(keepCount));
+-#endif
+-
+   /* Log the effective kernel buffer sizes once; the kernel may clamp the
+    * requested values. */
+   static std::once_flag tuneLogged;
+   std::call_once(tuneLogged,
+-                 [fd, keepIdle, keepInterval, keepCount]()
++                 [fd]()
+                  {
+                    int actualRecv = 0;
+                    int actualSend = 0;
+@@ -924,8 +902,8 @@
+                      actualSend = -1;
+                    CLog::Log(LOGINFO,
+                              "PS4 net: socket tuning rcvbuf={} sndbuf={} nodelay=1 "
+-                             "keepalive={}/{}/{}",
+-                             actualRecv, actualSend, keepIdle, keepInterval, keepCount);
++                             "keepalive=system",
++                             actualRecv, actualSend);
+                  });
+   return fd;
+ }
+@@ -1188,6 +1166,13 @@
+ 
+   while (!done)
+   {
++#if defined(TARGET_PS4)
++    if (PS4Runtime::stopping.load())
++    {
++      result = CURLE_ABORTED_BY_CALLBACK;
++      break; // remove the handle through normal cleanup
++    }
++#endif
+     CURLMcode mrc = g_curlInterface.multi_perform(multi, &state->m_stillRunning);
+     if (mrc == CURLM_CALL_MULTI_PERFORM)
+       continue;
+@@ -1292,6 +1277,13 @@
+   CURLcode result = CURLE_OK;
+   for (int attempt = 0; attempt <= maxRetries; ++attempt)
+   {
++#if defined(TARGET_PS4)
++    if (PS4Runtime::stopping.load())
++    {
++      result = CURLE_ABORTED_BY_CALLBACK;
++      break;
++    }
++#endif
+     result = perform();
+     if (!IsTransientCurlError(result) || attempt == maxRetries)
+       break;
+@@ -1996,16 +1988,9 @@
+   // Set the lowspeed time very low as it seems Curl takes much longer to detect a lowspeed condition
+   g_curlInterface.easy_setopt(h, CURLOPT_LOW_SPEED_TIME, m_lowspeedtime);
+ 
+-  // enable tcp keepalive
+-  int keepAliveInterval =
++#if !defined(__ORBIS__)
++  const int keepAliveInterval =
+       CServiceBroker::GetSettingsComponent()->GetAdvancedSettings()->m_curlKeepAliveInterval;
+-#if defined(__ORBIS__)
+-  /* Automatic anti-cut default: if the advanced setting is 0, use 30 s
+-   * instead of disabling keepalive.  A dead peer is then detected in about
+-   * 75 s (15 s idle + 3 probes x 30 s interval). */
+-  if (keepAliveInterval <= 0)
+-    keepAliveInterval = 30;
+-#endif
+   if (keepAliveInterval > 0)
+   {
+     g_curlInterface.easy_setopt(h, CURLOPT_TCP_KEEPALIVE, 1L);
+@@ -2013,12 +1998,10 @@
+                                 static_cast<long>(std::max(1, keepAliveInterval / 2)));
+     g_curlInterface.easy_setopt(h, CURLOPT_TCP_KEEPINTVL,
+                                 static_cast<long>(keepAliveInterval));
+-#if defined(__ORBIS__)
+-    g_curlInterface.easy_setopt(h, CURLOPT_TCP_KEEPCNT, 3L);
+-#endif
+-  }
+-
+-#if defined(__ORBIS__)
++  }
++#else
++  // PS4OpenSocket sets SO_KEEPALIVE. Linux TCP_KEEPIDLE aliases TCP_NOPUSH.
++  g_curlInterface.easy_setopt(h, CURLOPT_MAXCONNECTS, 2L);
+   /* Bigger userland receive buffer for video/HLS bursts (libcurl default is
+    * 16 KiB).  The kernel side is tuned in PS4OpenSocket(). */
+   g_curlInterface.easy_setopt(h, CURLOPT_BUFFERSIZE,
+@@ -3167,6 +3150,10 @@
+   // doesn't exceed required size already
+   while (m_buffer.getMaxReadSize() < want && m_buffer.getMaxWriteSize() > 0 )
+   {
++#if defined(TARGET_PS4)
++    if (PS4Runtime::stopping.load())
++      return FILLBUFFER_FAIL;
++#endif
+     if (m_cancelled)
+       return FILLBUFFER_NO_DATA;
+ 
+@@ -3312,6 +3299,10 @@
+         if (CURLM_OK != g_curlInterface.multi_timeout(m_multiHandle, &timeout) || timeout == -1 || timeout < 200)
+           timeout = 200;
+ 
++#if defined(TARGET_PS4)
++        // Poll cancellation even when libcurl has a long transfer deadline.
++        timeout = std::min(timeout, 200L);
++#endif
+         XbmcThreads::EndTime<> endTime{std::chrono::milliseconds(timeout)};
+         int rc;
+ 
+--- a/xbmc/filesystem/DllLibCurl.cpp
++++ b/xbmc/filesystem/DllLibCurl.cpp
+@@ -256,7 +256,12 @@
+ {
+   std::unique_lock lock(m_critSection);
+   /* 20 seconds idle time before closing handle */
++#if defined(TARGET_PS4)
++  // Idle mirror sessions retain sockets, TLS state and receive buffers.
++  const unsigned int idletime = 5000;
++#else
+   const unsigned int idletime = 30000;
++#endif
+ 
+   VEC_CURLSESSIONS::iterator it = m_sessions.begin();
+   while (it != m_sessions.end())
+--- a/xbmc/interfaces/legacy/Window.cpp
++++ b/xbmc/interfaces/legacy/Window.cpp
+@@ -705,6 +705,10 @@
+         while (bModal && !g_application.m_bStop)
+         {
+           languageHook->MakePendingCalls(); // MakePendingCalls
++#if defined(TARGET_PS4)
++          if (!bModal)
++            break;
++#endif
+ 
+           bool stillWaiting;
+           do
+@@ -722,7 +726,15 @@
+             }
+ 
+             languageHook->MakePendingCalls();
++#if defined(TARGET_PS4)
++            // A callback can synchronously close the XML dialog even after
++            // WaitForActionEvent timed out. Do not require another pulse.
++          } while (stillWaiting && bModal && !g_application.m_bStop);
++          if (!bModal)
++            CLog::Log(LOGINFO, "PS4 Python modal closed window={}", iWindowId);
++#else
+           } while (stillWaiting);
++#endif
+         }
+       }
+     }
+--- a/xbmc/platform/ps4/PS4MediaAccess.cpp
++++ b/xbmc/platform/ps4/PS4MediaAccess.cpp
+@@ -239,10 +239,10 @@
+   char credentials[64];
+   snprintf(credentials, sizeof(credentials), "restore credentials result=%d", restore);
+   PS4ShutdownStage(credentials);
+-  const int module = sceKernelLoadStartModule(
+-      "/system/common/lib/libSceSystemService.sprx", 0, nullptr, 0, nullptr, nullptr);
++  // SystemService was linked and used at startup. The redundant load from
++  // /system/common/lib fails with 0x80020002 after Kodi has shut down.
+   char message[128];
+-  snprintf(message, sizeof(message), "exit status=%d system-service=0x%x", status, module);
++  snprintf(message, sizeof(message), "exit status=%d calling SystemService LoadExec", status);
+   PS4ShutdownStage(message);
+   const int result = sceSystemServiceLoadExec("exit", nullptr);
+   snprintf(message, sizeof(message), "LoadExec returned=0x%x; waiting for shell", result);

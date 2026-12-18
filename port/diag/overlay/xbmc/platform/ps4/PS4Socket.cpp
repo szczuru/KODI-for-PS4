@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Adapted from washaka81/KODI-for-PS4 v0.1.6-alpha-1, PlatformFreebsd.cpp.
 #include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <cerrno>
 
 /* OpenOrbis' <sys/socket.h> uses Linux's MSG_* values while the PS4 kernel
  * is FreeBSD 9.  Static libraries already built against those headers (curl,
@@ -138,4 +141,32 @@ extern "C" ssize_t __wrap_recvmsg(int fd, struct msghdr* msg, int flags)
   if (result >= 0 && msg)
     msg->msg_flags = ToLinuxMsgFlags(msg->msg_flags);
   return result;
+}
+
+// The SDK uses Linux TCP numbers even though SOL_SOCKET is BSD. In
+// FreeBSD 9 option 4 is TCP_NOPUSH, not TCP_KEEPIDLE. Passing 30 there
+// holds short writes including ClientHello and local HTTP requests.
+// Reject unsupported Linux tuning at the final link boundary, including
+// calls made inside prebuilt FFmpeg, OpenSSL and libcurl archives.
+static_assert(TCP_KEEPIDLE == 4 && TCP_NODELAY == 1, "Recheck the SDK TCP ABI");
+extern "C" int __real_setsockopt(int, int, int, const void*, socklen_t);
+
+extern "C" int __wrap_setsockopt(int fd, int level, int name, const void* value, socklen_t len)
+{
+  if (level == IPPROTO_TCP)
+  {
+    switch (name)
+    {
+      case TCP_KEEPIDLE:
+      case TCP_KEEPINTVL:
+      case TCP_KEEPCNT:
+      case TCP_QUICKACK:
+      case TCP_THIN_LINEAR_TIMEOUTS:
+      case TCP_THIN_DUPACK:
+      case TCP_USER_TIMEOUT:
+        errno = ENOPROTOOPT;
+        return -1;
+    }
+  }
+  return __real_setsockopt(fd, level, name, value, len);
 }

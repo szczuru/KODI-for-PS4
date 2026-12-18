@@ -15,10 +15,9 @@ import socket
 
 _original_socket = socket.socket
 
-# 256 KiB is the stability default (flex stays ~83 MB and the GUI does not
-# hit the flexible ceiling).  Larger windows are an opt-in tradeoff through
-# /data/kodi/net-buffer-kb (64..2048 KiB), shared with Kodi's curl path.
-_BUFFER_KB = 256
+# Fan-out across many providers makes large per-socket buffers expensive.
+# Preserve the user's explicit override for high-throughput connections.
+_BUFFER_KB = 64
 try:
     with open("/data/kodi/net-buffer-kb", encoding="ascii") as _f:
         _BUFFER_KB = int(_f.read().strip())
@@ -46,20 +45,14 @@ def _tune(sock):
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     except OSError:
         pass
-    for name, value in (("TCP_KEEPIDLE", 30), ("TCP_KEEPINTVL", 10), ("TCP_KEEPCNT", 3)):
-        option = getattr(socket, name, None)
-        if option is None:
-            continue
-        try:
-            sock.setsockopt(socket.IPPROTO_TCP, option, value)
-        except OSError:
-            pass
+    # Do not set Linux TCP_KEEPIDLE (4). On Orbis it can enable TCP_NOPUSH.
 
 
 class _PS4TunedSocket(_original_socket):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        _tune(self)
+        if self.family in (socket.AF_INET, socket.AF_INET6) and self.type == socket.SOCK_STREAM:
+            _tune(self)
 
 
 socket.socket = _PS4TunedSocket
