@@ -1,0 +1,271 @@
+--- a/xbmc/platform/ps4/PS4HeapLock.cpp
++++ b/xbmc/platform/ps4/PS4HeapLock.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ // SDK malloc gates bin locks on musl threads_minus_1, but native libkernel
+ // threads do not register there. Serialize every public heap entry point.
++#include "PS4VideoMemory.h"
+ #include <atomic>
+ #include <cstring>
+ #include <fcntl.h>
+@@ -95,6 +96,13 @@
+ }
+ void __wrap_free(void* p)
+ {
++  if (!p) return;
++  // Do not nest the libc spin lock around a direct memory operation.
++  if (ps4_ram_owns(p))
++  {
++    ps4_ram_free(p);
++    return;
++  }
+   HeapGuard g;
+   if (auto* r = lookup(p))
+   {
+@@ -114,6 +122,8 @@
+ }
+ void* __wrap_realloc(void* p, size_t n)
+ {
++  if (p && ps4_ram_owns(p))
++    return ps4_ram_realloc(p, n, "av-realloc");
+   HeapGuard g;
+   if (!g.outer()) return __real_realloc(p, n);
+   auto* r = lookup(p);
+@@ -138,6 +148,8 @@
+ }
+ int __wrap_posix_memalign(void** p, size_t a, size_t n)
+ {
++  if (PS4VideoMemory::TryAllocate(p, a, n))
++    return 0;
+   HeapGuard g;
+   if (!g.outer() || !watched(n)) return __real_posix_memalign(p, a, n);
+   int result = __real_posix_memalign(p, a, n + kTail);
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -35,6 +35,7 @@
+ #include <cstring>
+ 
+ #if defined(TARGET_PS4)
++#include "platform/ps4/PS4RamHeap.h"
+ #include <unistd.h>
+ #endif
+ 
+@@ -44,6 +45,7 @@
+ #include <libavfilter/buffersink.h>
+ #include <libavfilter/buffersrc.h>
+ #include <libavutil/mastering_display_metadata.h>
++#include <libavutil/error.h>
+ #include <libavutil/opt.h>
+ #include <libavutil/pixdesc.h>
+ #include <libavutil/video_enc_params.h>
+@@ -428,10 +430,9 @@
+       int num_threads = CServiceBroker::GetCPUInfo()->GetCPUCount() * 3 / 2;
+       num_threads = std::max(1, std::min(num_threads, 16));
+ #if defined(TARGET_PS4)
+-      /* Optional performance/diagnostic override.  The generic 1.5x rule
+-       * oversubscribes the console's 8 small cores (12 decoder threads);
+-       * /data/kodi/video-threads lets an operator test 4..8 without a
+-       * rebuild.  The upstream value stays the default. */
++      // Frame threading retains an extra set of pictures per worker.
++      // Leave CPU and stack space for demux, rendering and the add-on.
++      num_threads = std::min(num_threads, 6);
+       if (std::FILE* f = std::fopen("/data/kodi/video-threads", "r"))
+       {
+         int value = num_threads;
+@@ -439,6 +440,9 @@
+           num_threads = std::max(1, std::min(value, 16));
+         std::fclose(f);
+       }
++      CLog::Log(LOGINFO, "PS4 decode workers={} flex={} direct={} video={}", num_threads,
++                ps4_ram_available_flexible(), ps4_ram_available_direct(),
++                ps4_ram_used(PS4_RAM_DOMAIN_P3));
+ #endif
+       m_pCodecContext->thread_count = num_threads;
+       m_decoderState = STATE_SW_MULTI;
+@@ -887,7 +891,15 @@
+   }
+   else if (ret)
+   {
++#if defined(TARGET_PS4)
++    char reason[AV_ERROR_MAX_STRING_SIZE]{};
++    av_strerror(ret, reason, sizeof(reason));
++    CLog::Log(LOGERROR, "PS4 avcodec_receive_frame ret={} ({}) flex={} direct={} video={}",
++              ret, reason, ps4_ram_available_flexible(), ps4_ram_available_direct(),
++              ps4_ram_used(PS4_RAM_DOMAIN_P3));
++#else
+     CLog::Log(LOGERROR, "{} - avcodec_receive_frame returned failure", __FUNCTION__);
++#endif
+     return VC_ERROR;
+   }
+ 
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,7 +531,7 @@
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+   target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort
+-    -Wl,--wrap=setsockopt
++    -Wl,--wrap=socket,--wrap=setsockopt
+     -Wl,--wrap=send,--wrap=recv,--wrap=sendto,--wrap=recvfrom,--wrap=sendmsg,--wrap=recvmsg
+     -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep
+     -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -40,6 +40,8 @@
+ #include <fcntl.h>
+ #include <sys/mman.h>
+ #include <sys/resource.h>
++#include <sys/select.h>
++#include "PS4RuntimePolicy.h"
+ #include <unistd.h>
+ #include <unwind.h>
+ 
+@@ -1122,15 +1124,35 @@
+   // platform is initialised, so the variable has to be set from main().
+   if (!getenv("KODI_HOME"))
+     setenv("KODI_HOME", "/app0/media/kodi", 1);
+-
+-  // curl keeps one multi handle per remote host; raise the soft limit so
+-  // repository updates do not run out of descriptors.
+-  struct rlimit fdLimit = {};
+-  if (getrlimit(RLIMIT_NOFILE, &fdLimit) == 0 && fdLimit.rlim_cur < fdLimit.rlim_max)
+-  {
+-    fdLimit.rlim_cur = fdLimit.rlim_max;
+-    setrlimit(RLIMIT_NOFILE, &fdLimit);
+-  }
++}
++
++static void ConfigurePS4Descriptors()
++{
++  // libkernel takes the FreeBSD resource number. The toolchain's Linux
++  // RLIMIT_NOFILE (7) selects NPROC instead. Keep select() representable.
++  constexpr int nofile = 8;
++  struct rlimit limits{};
++  if (getrlimit(nofile, &limits) != 0)
++  {
++    CLog::Log(LOGWARNING, "PS4 getrlimit NOFILE failed errno={}", errno);
++    return;
++  }
++  const auto initial = limits.rlim_cur;
++  const auto target = PS4Runtime::DescriptorTarget(initial, limits.rlim_max, FD_SETSIZE);
++  if (target > initial)
++  {
++    struct rlimit request = limits;
++    request.rlim_cur = target;
++    if (setrlimit(nofile, &request) != 0)
++      CLog::Log(LOGWARNING, "PS4 setrlimit NOFILE failed errno={}", errno);
++    else if (getrlimit(nofile, &limits) != 0)
++      limits = request;
++  }
++  const auto capacity = limits.rlim_cur < FD_SETSIZE ? limits.rlim_cur : FD_SETSIZE;
++  PS4Runtime::socketHighWater.store(static_cast<int>(capacity * 3 / 4));
++  CLog::Log(LOGINFO, "PS4 descriptors initial={} soft={} hard={} highWater={}", initial,
++            limits.rlim_cur, limits.rlim_max, PS4Runtime::socketHighWater.load());
++
+ }
+ 
+ CPlatform* CPlatform::CreateInstance()
+@@ -1142,6 +1164,7 @@
+ {
+ 
+   PreparePS4Environment();
++  ConfigurePS4Descriptors();
+   PS4MemCanaryStart();
+ 
+   // Initialise the MIME table early, while memory is still available.
+--- a/xbmc/filesystem/DllLibCurl.cpp
++++ b/xbmc/filesystem/DllLibCurl.cpp
+@@ -12,6 +12,7 @@
+ #include "utils/log.h"
+ #if defined(TARGET_PS4)
+ #include "platform/ps4/PS4MemCanary.h"
++#include "platform/ps4/PS4RuntimePolicy.h"
+ #include <unistd.h>
+ #endif
+ 
+@@ -63,7 +64,13 @@
+ 
+ CURLM* DllLibCurl::multi_init()
+ {
+-  return curl_multi_init();
++  CURLM* handle = curl_multi_init();
++#if defined(TARGET_PS4)
++  // CURLOPT_MAXCONNECTS only limits easy mode, not the multi cache.
++  if (handle)
++    curl_multi_setopt(handle, CURLMOPT_MAXCONNECTS, 2L);
++#endif
++  return handle;
+ }
+ 
+ CURLMcode DllLibCurl::multi_add_handle(CURLM* multi_handle, CURL_HANDLE* easy_handle)
+@@ -255,12 +262,15 @@
+ void DllLibCurlGlobal::CheckIdle()
+ {
+   std::unique_lock lock(m_critSection);
+-  /* 20 seconds idle time before closing handle */
+-#if defined(TARGET_PS4)
+-  // Idle mirror sessions retain sockets, TLS state and receive buffers.
+-  const unsigned int idletime = 5000;
++#if defined(TARGET_PS4)
++  const int peak = PS4Runtime::peakSocket.exchange(-1);
++  const unsigned int failed = PS4Runtime::socketFailures.exchange(0);
++  const bool pressure = failed || peak >= PS4Runtime::socketHighWater.load();
++  const auto before = m_sessions.size();
++  constexpr int idletime = 5000;
+ #else
+-  const unsigned int idletime = 30000;
++  constexpr bool pressure = false;
++  constexpr int idletime = 30000;
+ #endif
+ 
+   VEC_CURLSESSIONS::iterator it = m_sessions.begin();
+@@ -270,7 +280,7 @@
+     auto duration =
+         std::chrono::duration_cast<std::chrono::milliseconds>(now - it->m_idletimestamp);
+ 
+-    if (!it->m_busy && duration.count() > idletime)
++    if (!it->m_busy && (pressure || duration.count() > idletime))
+     {
+       CLog::Log(LOGDEBUG, "{} - Closing session to {}://{} (easy={}, multi={})", __FUNCTION__,
+                 it->m_protocol, it->m_hostname, fmt::ptr(it->m_easy), fmt::ptr(it->m_multi));
+@@ -287,6 +297,11 @@
+     }
+     ++it;
+   }
++#if defined(TARGET_PS4)
++  if (failed || (pressure && before != m_sessions.size()))
++    CLog::Log(LOGWARNING, "PS4 descriptor pressure peakFd={} EMFILE={} idleClosed={} active={}",
++              peak, failed, before - m_sessions.size(), m_sessions.size());
++#endif
+ }
+ 
+ void DllLibCurlGlobal::easy_acquire(const char* protocol,
+@@ -430,6 +445,12 @@
+     {
+       SSession session = it;
+       session.m_easy = DllLibCurl::easy_duphandle(easy_handle);
++#if defined(TARGET_PS4)
++      // A duplicate easy handle never owns the source session's multi.
++      session.m_multi = nullptr;
++      if (!session.m_easy)
++        return nullptr;
++#endif
+       ConfigureEasy(session.m_easy);
+       m_sessions.push_back(session);
+       return session.m_easy;
+--- a/xbmc/filesystem/CurlFile.cpp
++++ b/xbmc/filesystem/CurlFile.cpp
+@@ -2002,10 +2002,9 @@
+ #else
+   // PS4OpenSocket sets SO_KEEPALIVE. Linux TCP_KEEPIDLE aliases TCP_NOPUSH.
+   g_curlInterface.easy_setopt(h, CURLOPT_MAXCONNECTS, 2L);
+-  /* Bigger userland receive buffer for video/HLS bursts (libcurl default is
+-   * 16 KiB).  The kernel side is tuned in PS4OpenSocket(). */
+-  g_curlInterface.easy_setopt(h, CURLOPT_BUFFERSIZE,
+-                              static_cast<long>(PS4NetBufferBytes()));
++  // This is a separate libc allocation for every active transfer.
++  // Leave the socket windows independently tunable in PS4OpenSocket.
++  g_curlInterface.easy_setopt(h, CURLOPT_BUFFERSIZE, 64L * 1024);
+ #if LIBCURL_VERSION_NUM >= 0x074900
+   /* OpenSSL 3.5 offers X25519MLKEM768 by default.  Its ~1.2 KiB key share
+    * makes the Client Hello ~1.5 KiB; prefer X25519/P-256 so the hello fits

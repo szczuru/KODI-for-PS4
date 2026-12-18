@@ -11,7 +11,10 @@ that a pre-connect getsockopt() can report 536 even when the path MTU is
 larger.
 """
 
+import errno
+import gc
 import socket
+import time
 
 _original_socket = socket.socket
 
@@ -48,9 +51,27 @@ def _tune(sock):
     # Do not set Linux TCP_KEEPIDLE (4). On Orbis it can enable TCP_NOPUSH.
 
 
+_next_collection = 0.0
+
+
 class _PS4TunedSocket(_original_socket):
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
+        global _next_collection
+        try:
+            super().__init__(*args, **kwargs)
+        except OSError as exc:
+            # Reused Python interpreters can retain unreachable response
+            # cycles. Retry creation once, never touch a supplied descriptor
+            # or replay a request. Throttle collection across provider threads.
+            if (exc.errno != errno.EMFILE or len(args) > 3
+                    or kwargs.get("fileno") is not None):
+                raise
+            now = time.monotonic()
+            if now < _next_collection:
+                raise
+            _next_collection = now + 5.0
+            gc.collect()
+            super().__init__(*args, **kwargs)
         if self.family in (socket.AF_INET, socket.AF_INET6) and self.type == socket.SOCK_STREAM:
             _tune(self)
 

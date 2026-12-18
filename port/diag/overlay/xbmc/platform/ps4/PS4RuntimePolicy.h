@@ -7,6 +7,18 @@
 namespace PS4Runtime
 {
 inline std::atomic<bool> stopping{false};
+
+// A socket callback can run inside libcurl. Never call back into the
+// session manager there. CheckIdle consumes these hints on the next tick.
+inline std::atomic<int> socketHighWater{192};
+inline std::atomic<int> peakSocket{-1};
+inline std::atomic<unsigned> socketFailures{0};
+
+constexpr uint64_t DescriptorTarget(uint64_t current, uint64_t hard, uint64_t selectCapacity)
+{
+  const uint64_t target = hard < selectCapacity ? hard : selectCapacity;
+  return current < target ? target : current;
+}
 constexpr uint64_t MiB = 1024ULL * 1024;
 
 // Adapted from washaka81/KODI-for-PS4 0.1.6. Reserve native headroom

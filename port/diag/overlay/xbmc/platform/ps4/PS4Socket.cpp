@@ -4,6 +4,27 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <cerrno>
+#include "PS4RuntimePolicy.h"
+
+extern "C" int __real_socket(int, int, int);
+extern "C" int __wrap_socket(int domain, int type, int protocol)
+{
+  const int fd = __real_socket(domain, type, protocol);
+  if (fd < 0)
+  {
+    const int error = errno;
+    if (error == EMFILE)
+      PS4Runtime::socketFailures.fetch_add(1, std::memory_order_relaxed);
+    errno = error;
+    return fd;
+  }
+  int peak = PS4Runtime::peakSocket.load(std::memory_order_relaxed);
+  while (fd > peak && !PS4Runtime::peakSocket.compare_exchange_weak(
+                          peak, fd, std::memory_order_relaxed))
+  {
+  }
+  return fd;
+}
 
 /* OpenOrbis' <sys/socket.h> uses Linux's MSG_* values while the PS4 kernel
  * is FreeBSD 9.  Static libraries already built against those headers (curl,

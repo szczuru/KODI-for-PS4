@@ -5,6 +5,7 @@
 // alignment, canaries, coalescing, realloc across blocks, ownership and trim.
 
 #include "PS4RamHeap.h"
+#include "PS4VideoMemory.h"
 
 #include "PS4OwnerHooks.h"
 
@@ -331,6 +332,29 @@ int main() {
   FlexPressureTest();
   HeapFacadeTest();
   OwnerQuotaTest();
+
+  const size_t baseline = ps4_ram_used(PS4_RAM_DOMAIN_P3);
+  constexpr size_t plane = 1920 * 1088;
+  void* planes[16]{};
+  for (size_t alignment : {0, 3, 32, 4096})
+    assert(!PS4VideoMemory::TryAllocate(&planes[0], alignment, plane));
+  assert(!PS4VideoMemory::TryAllocate(&planes[0], 64, 4096));
+  assert(!PS4VideoMemory::TryAllocate(&planes[0], 64, SIZE_MAX));
+  assert(!planes[0]);
+  for (auto& p : planes)
+  {
+    assert(PS4VideoMemory::TryAllocate(&p, 64, plane));
+    assert(ps4_ram_owns(p) && reinterpret_cast<uintptr_t>(p) % 64 == 0);
+    std::memset(p, 0x55, plane);
+  }
+  assert(ps4_ram_used(PS4_RAM_DOMAIN_P3) >= baseline + 16 * plane);
+  void* grown = ps4_ram_realloc(planes[0], plane * 2, "av-realloc");
+  assert(grown && ps4_ram_owns(grown));
+  assert(static_cast<unsigned char*>(grown)[plane - 1] == 0x55);
+  planes[0] = grown;
+  for (auto p : planes)
+    ps4_ram_free(p);
+  assert(ps4_ram_used(PS4_RAM_DOMAIN_P3) == baseline);
 
   ps4_ram_log_stats("test-end");
   PS4RamHeapShutdown();

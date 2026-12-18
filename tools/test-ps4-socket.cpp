@@ -46,9 +46,27 @@ extern "C" int __real_setsockopt(int fd, int level, int name, const void* value,
   return 0;
 }
 
+extern "C" int __real_socket(int domain, int type, int protocol)
+{
+  assert(domain == AF_INET && type == SOCK_STREAM);
+  if (protocol < 0)
+    errno = -protocol;
+  return protocol < 0 ? -1 : protocol;
+}
+
 int main()
 {
   using namespace PS4Runtime;
+  static_assert(DescriptorTarget(128, 512, 1024) == 512);
+  static_assert(DescriptorTarget(128, UINT64_MAX, 1024) == 1024);
+  static_assert(DescriptorTarget(4096, 4096, 1024) == 4096);
+  assert(__wrap_socket(AF_INET, SOCK_STREAM, 210) == 210);
+  assert(__wrap_socket(AF_INET, SOCK_STREAM, 5) == 5);
+  assert(peakSocket.exchange(-1) == 210);
+  assert(__wrap_socket(AF_INET, SOCK_STREAM, -EBADF) == -1 && errno == EBADF);
+  assert(socketFailures.load() == 0);
+  assert(__wrap_socket(AF_INET, SOCK_STREAM, -EMFILE) == -1 && errno == EMFILE);
+  assert(socketFailures.exchange(0) == 1);
   static_assert(CanInstall(2 * MiB, 37 * MiB, InstallDirect(4030 * MiB, 4352 * MiB, 256 * MiB)));
   static_assert(CanInstall(40 * MiB, 37 * MiB, 1024 * MiB));
   static_assert(!CanInstall(40 * MiB, 37 * MiB, 0));
