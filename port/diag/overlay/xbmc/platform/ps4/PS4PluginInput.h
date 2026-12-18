@@ -18,6 +18,7 @@ struct Request
   int window;
   std::string label;
   Clock::time_point started;
+  bool settings{false};
   bool left{false};
   bool suppressed{false};
   bool notified{false};
@@ -38,8 +39,8 @@ public:
   class Click
   {
   public:
-    Click(Tracker& tracker, int window, const std::string& label)
-      : m_tracker(tracker), m_request{window, label, Clock::now()}
+    Click(Tracker& tracker, int window, const std::string& label, bool settings = false)
+      : m_tracker(tracker), m_request{window, label, Clock::now(), settings}
     {
       std::lock_guard lock(m_tracker.mutex);
       auto& slot = m_tracker.clicks[m_thread];
@@ -90,13 +91,16 @@ public:
         entry.second.left = true;
   }
 
-  Decision Input(int id)
+  Decision Input(int id, bool customDialog = false)
   {
     std::lock_guard lock(mutex);
     auto it = requests.find(id);
     if (it == requests.end())
       return {};
     auto& request = it->second;
+    // A progress dialog must not consume a pending search keyboard.
+    if (customDialog && !request.settings)
+      return {};
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         Clock::now() - request.started);
     const Decision result{true, request.left, elapsed.count()};

@@ -1,0 +1,362 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,6 +531,7 @@
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+   target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort
++    -Wl,--wrap=send,--wrap=recv,--wrap=sendto,--wrap=recvfrom,--wrap=sendmsg,--wrap=recvmsg
+     -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep
+     -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
+     -Wl,--wrap=memalign,--wrap=posix_memalign,--wrap=aligned_alloc)
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -9,6 +9,7 @@
+             PlatformFreebsd.cpp
+             PS4HeapLock.cpp
+             PS4Clock.cpp
++            PS4Socket.cpp
+             PS4RamHeap.cpp
+             PS4AllocTrace.cpp
+             PS4MemCanary.cpp
+--- a/xbmc/addons/settings/AddonSettings.cpp
++++ b/xbmc/addons/settings/AddonSettings.cpp
+@@ -20,6 +20,10 @@
+ #include "addons/settings/SettingUrlEncodedString.h"
+ #include "filesystem/Directory.h"
+ #include "guilib/GUIComponent.h"
++#if defined(TARGET_PS4)
++#include "guilib/GUIWindowManager.h"
++#include "platform/ps4/PS4PluginInput.h"
++#endif
+ #include "messaging/ApplicationMessenger.h"
+ #include "resources/LocalizeStrings.h"
+ #include "resources/ResourcesComponent.h"
+@@ -213,6 +217,22 @@
+   if (actionData.empty())
+     return;
+ 
++#if defined(TARGET_PS4)
++  // XML actions can close Kodi settings and schedule a custom Python dialog.
++  // Remember the underlying media window, not the closing modal dialog.
++  if (closeDialog && StringUtils::StartsWithNoCase(actionData, "RunPlugin("))
++  {
++    const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
++    std::string label = strings.GetAddonString(m_addonId, setting->GetLabel());
++    if (label.empty())
++      label = strings.Get(5);
++    const int window = CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindow();
++    CGUIDialogAddonSettings::SaveAndClose();
++    PS4PluginInput::Tracker::Click click(PS4PluginInput::tracker, window, label, true);
++    CServiceBroker::GetAppMessenger()->SendMsg(TMSG_EXECUTE_BUILT_IN, -1, -1, nullptr, actionData);
++    return;
++  }
++#endif
+   if (closeDialog)
+     CGUIDialogAddonSettings::SaveAndClose();
+ 
+--- a/xbmc/interfaces/legacy/Window.cpp
++++ b/xbmc/interfaces/legacy/Window.cpp
+@@ -20,6 +20,11 @@
+ #include "input/actions/Action.h"
+ #include "input/actions/ActionIDs.h"
+ #include "messaging/ApplicationMessenger.h"
++#if defined(TARGET_PS4)
++#include "LanguageHook.h"
++#include "platform/ps4/PS4PluginInput.h"
++#include "utils/log.h"
++#endif
+ #include "utils/StringUtils.h"
+ #include "utils/Variant.h"
+ #include "windowing/WinSystem.h"
+@@ -676,6 +681,20 @@
+     void Window::doModal()
+     {
+       XBMC_TRACE;
++#if defined(TARGET_PS4)
++      // Check before starting a modal wait, including add-ons that show()
++      // first and enter doModal() separately.
++      if (auto* hook = languageHook)
++      {
++        const int id = static_cast<int>(hook->GetInvokerId());
++        const auto decision = PS4PluginInput::tracker.Input(id, true);
++        if (decision.tracked)
++          CLog::Log(LOGINFO, "PS4 settings dialog invoker={} delay_ms={} suppressed={}",
++                    id, decision.elapsedMs, decision.suppress);
++        if (decision.suppress)
++          return;
++      }
++#endif
+       if (!existingWindow)
+       {
+         bModal = true;
+--- a/xbmc/interfaces/legacy/WindowDialogMixin.cpp
++++ b/xbmc/interfaces/legacy/WindowDialogMixin.cpp
+@@ -15,6 +15,11 @@
+ #include "input/actions/Action.h"
+ #include "input/actions/ActionIDs.h"
+ #include "messaging/ApplicationMessenger.h"
++#if defined(TARGET_PS4)
++#include "LanguageHook.h"
++#include "platform/ps4/PS4PluginInput.h"
++#include "utils/log.h"
++#endif
+ 
+ namespace XBMCAddon
+ {
+@@ -23,6 +28,20 @@
+     void WindowDialogMixin::show()
+     {
+       XBMC_TRACE;
++#if defined(TARGET_PS4)
++      // Check before starting a modal wait, including add-ons that show()
++      // first and enter doModal() separately.
++      if (auto* hook = w->GetLanguageHook())
++      {
++        const int id = static_cast<int>(hook->GetInvokerId());
++        const auto decision = PS4PluginInput::tracker.Input(id, true);
++        if (decision.tracked)
++          CLog::Log(LOGINFO, "PS4 settings dialog invoker={} delay_ms={} suppressed={}",
++                    id, decision.elapsedMs, decision.suppress);
++        if (decision.suppress)
++          return;
++      }
++#endif
+       CServiceBroker::GetAppMessenger()->SendMsg(TMSG_GUI_PYTHON_DIALOG, HACK_CUSTOM_ACTION_OPENING,
+                                                  0, static_cast<void*>(w->window->get()));
+     }
+--- a/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDDemuxers/DVDDemuxFFmpeg.cpp
+@@ -56,6 +56,7 @@
+ #include <libavutil/channel_layout.h>
+ #include <libavutil/dict.h>
+ #include <libavutil/display.h>
++#include <libavutil/error.h>
+ #include <libavutil/dovi_meta.h>
+ #include <libavutil/opt.h>
+ #include <libavutil/pixdesc.h>
+@@ -290,12 +291,24 @@
+ 
+   // open the demuxer
+   m_pFormatContext  = avformat_alloc_context();
++  if (!m_pFormatContext)
++    return false;
+   m_pFormatContext->interrupt_callback = int_cb;
+ 
+   // try to abort after 30 seconds
+   m_timeout.Set(30s);
+ 
+   CURL url = m_pInput->GetURL();
++#if defined(TARGET_PS4)
++  const bool ps4Hls = m_pInput->IsStreamType(DVDSTREAM_TYPE_FFMPEG) &&
++                      (url.IsProtocol("http") || url.IsProtocol("https")) &&
++                      StringUtils::EqualsNoCase(url.GetFileType(), "m3u8");
++  const auto ps4Start = std::chrono::steady_clock::now();
++  const auto ps4Elapsed = [&]() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::steady_clock::now() - ps4Start).count();
++  };
++#endif
+   if (m_pInput->IsStreamType(DVDSTREAM_TYPE_FFMPEG))
+   {
+     // special stream type that makes avformat handle file opening
+@@ -354,6 +367,31 @@
+         }
+       }
+     }
++#if defined(TARGET_PS4)
++    if (ps4Hls)
++    {
++      // Opening the same playlist twice discards the first TLS connections,
++      // repeats variant probing and may reuse a single-use playback URL.
++      // Keep cancellation live and bound the whole open + stream-info stage.
++      m_timeout.Set(60s);
++      av_dict_set_int(&options, "load_all_variants", 0, 0);
++      av_dict_set_int(&options, "rw_timeout", 15000000, AV_DICT_DONT_OVERWRITE);
++      result = avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options);
++      if (result < 0)
++      {
++        char error[AV_ERROR_MAX_STRING_SIZE] = {};
++        av_strerror(result, error, sizeof(error));
++        CLog::Log(LOGERROR, "PS4 HLS open failed rc={} error={} elapsed_ms={} interrupted={}",
++                  result, error, ps4Elapsed(), Aborted());
++        av_dict_free(&options);
++        Dispose();
++        return false;
++      }
++      CLog::Log(LOGINFO, "PS4 HLS opened elapsed_ms={} streams={} programs={}",
++                ps4Elapsed(), m_pFormatContext->nb_streams, m_pFormatContext->nb_programs);
++    }
++    else
++#endif
+     if (result < 0)
+     {
+       if (avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options) < 0)
+@@ -596,6 +634,11 @@
+ 
+     CLog::Log(LOGDEBUG, "{} - avformat_find_stream_info starting", __FUNCTION__);
+     int iErr = avformat_find_stream_info(m_pFormatContext, NULL);
++#if defined(TARGET_PS4)
++    if (ps4Hls)
++      CLog::Log(LOGINFO, "PS4 HLS stream info rc={} elapsed_ms={} interrupted={}",
++                iErr, ps4Elapsed(), Aborted());
++#endif
+     if (iErr < 0)
+     {
+       CLog::Log(LOGWARNING, "could not find codec parameters for {}", CURL::GetRedacted(strFile));
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -51,6 +51,8 @@
+ #include <orbis/libkernel.h>
+ 
+ #include "platform/ps4/PS4Time.h"
++#include "platform/ps4/PS4RamHeap.h"
++#include <atomic>
+ 
+ #include <string>
+ 
+@@ -470,12 +472,67 @@
+                   intact ? "ok" : "corrupt");
+ }
+ 
++// OpenOrbis v0.5.4 ships the Linux stack_t field order and SA_* bits.
++// The Orbis signal functions use the FreeBSD amd64 stack layout and flags.
++// See FreeBSD releng/9.0 sys/sys/signal.h (sigaltstack and sigaction).
++constexpr int kOrbisOnStack = 0x01;
++constexpr int kOrbisRestart = 0x02;
++constexpr int kOrbisSigInfo = 0x40;
++constexpr size_t kSignalStackSize = 64 * 1024;
++std::atomic<bool> g_workerAltStack{false};
++
++int InstallOrbisSignalStack(void* base, stack_t* previous)
++{
++  struct OrbisStack
++  {
++    void* base;
++    size_t bytes;
++    int flags;
++    int padding;
++  };
++  static_assert(sizeof(OrbisStack) == sizeof(stack_t));
++  OrbisStack native{base, kSignalStackSize, 0, 0};
++  stack_t storage{};
++  memcpy(&storage, &native, sizeof(storage));
++  return sigaltstack(&storage, previous);
++}
++
++// sigaltstack is per-thread. Keep worker crash stacks out of the tight
++// flexible-memory budget. The stack guard and thread log remain opt-in.
++struct WorkerSignalStack
++{
++  stack_t previous{};
++  void* memory{nullptr};
++
++  WorkerSignalStack()
++  {
++    if (!g_workerAltStack.load(std::memory_order_acquire) || !ps4_heap_enabled())
++      return;
++    memory = ps4_ram_alloc(kSignalStackSize, "worker-signal");
++    if (memory && InstallOrbisSignalStack(memory, &previous) != 0)
++    {
++      ps4_ram_free(memory);
++      memory = nullptr;
++    }
++  }
++
++  ~WorkerSignalStack()
++  {
++    // Restore the exact bytes returned by the kernel. Never free a stack
++    // while it might still receive signals during pthread teardown.
++    if (memory && sigaltstack(&previous, nullptr) == 0)
++      ps4_ram_free(memory);
++  }
++};
++
+ void* ThreadCanaryTrampoline(void* data)
+ {
+   ThreadCanaryContext context = *static_cast<ThreadCanaryContext*>(data);
+   free(data);
++  WorkerSignalStack signalStack;
+   ThreadStackGuard guard;
+-  ThreadStackGuardArm(&guard, context.id);
++  if (g_threadEnabled)
++    ThreadStackGuardArm(&guard, context.id);
+   void* result = context.start(context.arg);
+   ThreadStackGuardCheck(&guard);
+   const unsigned count = __atomic_sub_fetch(&g_threadCount, 1, __ATOMIC_RELAXED);
+@@ -518,7 +575,7 @@
+ 
+   pthread_once(&g_threadOnce, ThreadCanaryInit);
+   ThreadCanaryContext* context = nullptr;
+-  if (g_threadEnabled)
++  if (g_threadEnabled || g_workerAltStack.load(std::memory_order_acquire))
+   {
+     context = static_cast<ThreadCanaryContext*>(malloc(sizeof(ThreadCanaryContext)));
+     if (context)
+@@ -812,6 +869,12 @@
+ 
+ void PS4CrashHandler(int sig, siginfo_t* info, void* context)
+ {
++  // Leave evidence even if reading the signal context faults.
++  if (g_crashFd >= 0)
++  {
++    static constexpr char entered[] = "PS4 fatal signal received\n";
++    (void)write(g_crashFd, entered, sizeof(entered) - 1);
++  }
+   /* The PS4 kernel has delivered a non-canonical siginfo pointer (observed
+    * as 1) on at least one SIGSEGV.  Do not turn the diagnostic handler into
+    * a second fault: only dereference a plausible, aligned user pointer. */
+@@ -984,6 +1047,15 @@
+ 
+ void InstallPS4CrashHandler()
+ {
++  // Like upstream 0.1.6, make a closed socket return EPIPE instead of
++  // terminating Kodi. Embedded CPython does not install signal handlers.
++  struct sigaction pipeAction = {};
++  pipeAction.sa_handler = SIG_IGN;
++  sigemptyset(&pipeAction.sa_mask);
++  const int pipeResult = sigaction(SIGPIPE, &pipeAction, nullptr);
++  if (pipeResult != 0)
++    CLog::Log(LOGWARNING, "PS4 socket SIGPIPE setup failed errno={}", errno);
++
+   // Keep the diagnostic build observable even without a marker file.
+   if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi/no-crash-handler", F_OK) == 0)
+     return;
+@@ -992,27 +1064,28 @@
+   if (g_crashFd < 0)
+     g_crashFd = open(kCrashLog, O_WRONLY | O_CREAT | O_APPEND, 0644);
+ 
+-  static char altstack[64 * 1024] __attribute__((aligned(64)));
+-  stack_t ss = {};
+-  ss.ss_sp = altstack;
+-  ss.ss_size = sizeof(altstack);
+-  ss.ss_flags = 0;
+-  const int altResult = sigaltstack(&ss, nullptr);
++  alignas(64) static char altstack[kSignalStackSize];
++  const int altResult = InstallOrbisSignalStack(altstack, nullptr);
++  const int altError = altResult == 0 ? 0 : errno;
+   if (g_crashFd >= 0)
+   {
+     char line[128];
+-    const int len = snprintf(line, sizeof(line), "\n=== PS4 session unix=%lld altstack=%d ===\n",
+-                             static_cast<long long>(time(nullptr)), altResult);
++    const int len = snprintf(line, sizeof(line), "\n=== PS4 session unix=%lld altstack=%d errno=%d sigpipe=%d ===\n",
++                             static_cast<long long>(time(nullptr)), altResult, altError, pipeResult);
+     if (len > 0 && static_cast<size_t>(len) < sizeof(line))
+       (void)write(g_crashFd, line, len);
+   }
+ 
+   struct sigaction sa = {};
+   sa.__sa_handler.__sa_sigaction = PS4CrashHandler;
+-  sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
++  sa.sa_flags = kOrbisSigInfo | kOrbisRestart | (altResult == 0 ? kOrbisOnStack : 0);
+   sigemptyset(&sa.sa_mask);
+   for (const int sig : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE, 10, 12})
+-    (void)sigaction(sig, &sa, nullptr);
++  {
++    if (sigaction(sig, &sa, nullptr) != 0)
++      CLog::Log(LOGWARNING, "PS4 signal setup failed signal={} errno={}", sig, errno);
++  }
++  g_workerAltStack.store(altResult == 0, std::memory_order_release);
+ 
+   std::set_new_handler(PS4NewHandler);
+   std::set_terminate(PS4TerminateHandler);

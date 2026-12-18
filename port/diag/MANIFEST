@@ -1,7 +1,7 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 42
-overlay 19
+patches 43
+overlay 20
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
 b46f49dc71984b602ee24d0248ef917da198d8173084993e0647ab85804b4f8f  patches/0002-ps4-ABI-compatibility-for-the-Orbis-toolchain.patch
@@ -45,6 +45,7 @@ c096c410595d519a6076b230588fc7170339e3ec670238b126e31c6808dbaa7e  patches/0038-p
 10f1ed116429cbea0ffb2daeee74320b0f5891efda283b8dafdf01fe69b6b9f3  patches/0040-ps4-upstream-thread-stack-budget-work-in-progress.patch
 e2ee7a2ff34723087319b82d4c1df633b1e307083a7b54bf2a8d3c7f9a045770  patches/0041-ps4-cancel-stale-plugin-keyboards-work-in-progress.patch
 a2b46005af60a02c3b21f2c3b203942994b8ac9fd92ad585a77d3908656b4021  patches/0042-ps4-monotonic-python-deadlines-work-in-progress.patch
+094fc94ef75ecafb79a3bd411b3119c3a791350508a46028cb0a95dcbfdfa3a4  patches/0043-ps4-socket-signals-settings-and-hls-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
@@ -59,8 +60,9 @@ a00b24b95e8e2ef3b8db6b5e9aef514a9a4d248cace38f9dea04c277ef392f8e  ./xbmc/platfor
 7e764c39cc6e186bc127cec1afd328d13da274577ddc117a42533f70fbd3ce48  ./xbmc/platform/ps4/PS4MemCanary.cpp
 db29805b996c81fe4a9e1a9cba2d5aab2028682e3d0f3a6e3321ae77b3257bc8  ./xbmc/platform/ps4/PS4MemCanary.h
 4a4dcde1dfbc6f398b01a1f07960639b91ac9797e989f3d334d798b39ec8c71b  ./xbmc/platform/ps4/PS4OwnerHooks.h
-dbe54d498ae06563602a6111bd815174e897902ff17a1c0f681a5bbb81dfa615  ./xbmc/platform/ps4/PS4PluginInput.h
+c7a89f630e8de9f29888019e7a46b32220ae97e48ad88f3d67c24d3c020267d5  ./xbmc/platform/ps4/PS4PluginInput.h
 455e6f85ab0a05bf3131e66e4476a971455055fa1bd32c26297c5166a205d05c  ./xbmc/platform/ps4/PS4RamHeap.cpp
 7388a9017f68634924e337721e6a89acedcaf6fbc75796ae9e71a67681c1b0aa  ./xbmc/platform/ps4/PS4RamHeap.h
 720cf3f0cbb9841e3c983c124d0d623141f5c6f54c60f42c8a9efbdaec654161  ./xbmc/platform/ps4/PS4RepositoryXML.h
+34d1d04b780796442ecd8e9a11a5bb1a8d7bb17ac91354a1c99e215a9d2335be  ./xbmc/platform/ps4/PS4Socket.cpp
 121f06a4cf94963f304929f680399a10ab93d99bc8258ecfa01cd6838549c96c  ./xbmc/platform/ps4/PS4Time.h

@@ -49,10 +49,31 @@ int main()
     Tracker::Click launch(state, window, "Search");
     assert(state.Start(11));
   }
+  assert(!state.Input(11, true).tracked); // unrelated progress window
   state.Leave(window + 1);
   assert(!state.Input(11).suppress);
   state.Leave(window);
   assert(!state.Suppressed(11));
   assert(state.PendingLabel(window, Clock::now() + 2s).empty());
   state.Finish(11);
+
+  // The XML action closes Kodi's settings and schedules RunPlugin.
+  {
+    Tracker::Click launch(state, window, "Configuration", true);
+    assert(state.Start(20));
+  }
+  assert(state.PendingLabel(window, Clock::now() + 2s) == "Configuration");
+  state.Leave(window);
+  assert(state.Input(20, true).suppress); // delayed show()
+  assert(state.Input(20, true).suppress); // followed by doModal()
+  state.Finish(20);
+  {
+    Tracker::Click launch(state, window, "Configuration", true);
+    assert(state.Start(20));
+  }
+  const auto modal = state.Input(20, true);
+  assert(modal.tracked && !modal.suppress);
+  state.Leave(window);
+  assert(!state.Input(20, true).tracked); // legitimate nested dialog
+  state.Finish(20);
 }
