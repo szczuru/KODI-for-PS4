@@ -52,6 +52,12 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -pthread -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
             -Iport/diag/overlay/xbmc/platform/ps4 tools/test-ps4-plugin-input.cpp -o /tmp/test-plugin-input
           /tmp/test-plugin-input
+      - name: Test PS4 absolute sleeps and monotonic clock
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all \
+            tools/test-ps4-clock.cpp port/diag/overlay/xbmc/platform/ps4/PS4Clock.cpp \
+            -Wl,--wrap=nanosleep -o /tmp/test-clock
+          /tmp/test-clock
       - name: Test PS4 SQLite WAL, locking and crash recovery
         run: |
           work=$(mktemp -d)
@@ -72,7 +78,7 @@ jobs:
           key: ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-${{ github.run_id }}
           restore-keys: |
             ps4-deps-v1-${{ runner.os }}-${{ hashFiles('scripts/setup-*.sh', 'scripts/build-python-ps4.sh', 'scripts/patch-libc-wchar.sh', 'tools/ps4/**', 'tools/python-ps4/**', 'tools/patches/**', 'cmake/**') }}-
-            ps4-deps-v1-Linux-cac9ecd0e9471c28f3f549e09e4bea107c3320857dcea845502359bf27c78f5d-50116068457
+            ps4-deps-v1-Linux-64f8c0c420c6c8bc4753591088ca3c4736fd07073b1491f4ff9bfdbdb040ffd1-50122427645
       - name: Restore compiled objects
         id: objects
         uses: actions/cache/restore@v4
@@ -107,7 +113,7 @@ jobs:
             echo "::error::CPython was linked with a fallback resolver"
             exit 1
           fi
-          for symbol in getaddrinfo freeaddrinfo getnameinfo ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
+          for symbol in __wrap_clock_gettime __wrap_clock_nanosleep getaddrinfo freeaddrinfo getnameinfo ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
             grep -E " ${symbol}$" build/linked-symbols.txt || {
               echo "::error::Required runtime component is missing: $symbol"
               exit 1

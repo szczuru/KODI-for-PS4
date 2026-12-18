@@ -7,3 +7,6 @@ ac_cv_func_pthread_setname_np=no
 ac_cv_func_pthread_set_name_np=yes
 ac_cv_func_pthread_getthreadid_np=no
 ac_cv_func_chflags=no
+# Native pthread deadlines need a kernel clock. Wrapped CLOCK_MONOTONIC
+# uses the process epoch, so pair default condvars with CLOCK_REALTIME.
+ac_cv_func_pthread_condattr_setclock=no

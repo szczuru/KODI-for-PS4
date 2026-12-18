@@ -127,6 +127,14 @@ PY
       cp "$ROOT_DIR/port/python/sitecustomize.py" \
         "$STAGE/media/kodi/system/python/lib/python3.14/sitecustomize.py"
     fi
+    # Immutable stdlib only. PFS timestamps can change during packaging.
+    # Installed add-ons keep CPython's normal cache validation.
+    if python3 -c 'import sys; sys.exit(sys.implementation.cache_tag != "cpython-314")'; then
+      pyroot="$STAGE/media/kodi/system/python/lib/python3.14"
+      python3 -I -m compileall -q -o 0 --invalidation-mode unchecked-hash \
+        -s "$STAGE" -p /app0 -x '/(test|tests|idlelib|tkinter|turtledemo|ensurepip)/' "$pyroot"
+      test -s "$pyroot/__pycache__/sitecustomize.cpython-314.pyc"
+    fi
     echo "Python stdlib: $(du -sh "$STAGE/media/kodi/system/python/lib/python3.14" | cut -f1)"
   fi
   # Trim heavy addon payloads that are not needed to boot into the GUI.

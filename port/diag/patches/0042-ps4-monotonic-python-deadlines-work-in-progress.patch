@@ -1,0 +1,150 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -531,6 +531,7 @@
+   # package-port builds these archives after configure and before linking.
+   target_link_libraries(${APP_NAME_LC} "${GLSHIM_LIB}" "${OPENGNM_LIB}" SceGnmDriver SceVideoOut)
+   target_link_options(${APP_NAME_LC} PRIVATE -Wl,--error-limit=0 -Wl,--wrap=abort
++    -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep
+     -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
+     -Wl,--wrap=memalign,--wrap=posix_memalign,--wrap=aligned_alloc)
+   target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libps4repo-expat.a")
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -8,6 +8,7 @@
+             MemUtils.cpp
+             PlatformFreebsd.cpp
+             PS4HeapLock.cpp
++            PS4Clock.cpp
+             PS4RamHeap.cpp
+             PS4AllocTrace.cpp
+             PS4MemCanary.cpp
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -2676,14 +2676,12 @@
+     }();
+ 
+     static int64_t lastGuardMs = 0;
+-    /* steady_clock tracks CPU time on Orbis, not wall time; use the same
+-     * CLOCK_MONOTONIC_RAW source as the rest of the port. */
+-    const int64_t nowMs = CurrentHostCounter() / 1000;
++    const int64_t nowMs = CurrentHostCounter() / (CurrentHostFrequency() / 1000);
+     const uint64_t flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
+-    const uint64_t direct = KODI::MEMORY::GetAvailableDirectMemorySize();
+-    if (flexible > 0 && flexible < guardThreshold && nowMs - lastGuardMs > 2000)
++    if (flexible < guardThreshold && nowMs - lastGuardMs >= 2000)
+     {
+       lastGuardMs = nowMs;
++      const uint64_t direct = KODI::MEMORY::GetAvailableDirectMemorySize();
+       CLog::Log(LOGINFO,
+                 "PS4 memory guard: flex={} MB direct={} MB below {} MB; freeing unused "
+                 "images/textures after the normal grace period",
+--- a/xbmc/platform/ps4/PlatformFreebsd.cpp
++++ b/xbmc/platform/ps4/PlatformFreebsd.cpp
+@@ -984,9 +984,8 @@
+ 
+ void InstallPS4CrashHandler()
+ {
+-  /* Diagnostic switch: create /data/kodi/crash-handler over FTP (or set
+-   * PS4_CRASH_HANDLER=1) before launch.  Release runs stay trace-free. */
+-  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi/crash-handler", F_OK) != 0)
++  // Keep the diagnostic build observable even without a marker file.
++  if (!getenv("PS4_CRASH_HANDLER") && access("/data/kodi/no-crash-handler", F_OK) == 0)
+     return;
+ 
+   /* Keep the log descriptor open before any signal can arrive. */
+@@ -998,7 +997,15 @@
+   ss.ss_sp = altstack;
+   ss.ss_size = sizeof(altstack);
+   ss.ss_flags = 0;
+-  (void)sigaltstack(&ss, nullptr);
++  const int altResult = sigaltstack(&ss, nullptr);
++  if (g_crashFd >= 0)
++  {
++    char line[128];
++    const int len = snprintf(line, sizeof(line), "\n=== PS4 session unix=%lld altstack=%d ===\n",
++                             static_cast<long long>(time(nullptr)), altResult);
++    if (len > 0 && static_cast<size_t>(len) < sizeof(line))
++      (void)write(g_crashFd, line, len);
++  }
+ 
+   struct sigaction sa = {};
+   sa.__sa_handler.__sa_sigaction = PS4CrashHandler;
+--- a/xbmc/interfaces/python/XBPython.cpp
++++ b/xbmc/interfaces/python/XBPython.cpp
+@@ -204,7 +204,7 @@
+   config.configure_c_stdio = 0;
+   // Avoid the Orbis import-time marshal/write path during startup.
+   config.write_bytecode = 0;
+-  CLog::Log(LOGINFO, "PS4 Python: UTF-8, private wchar16, bytecode writes disabled");
++  CLog::Log(LOGINFO, "PS4 Python: UTF-8, private wchar16, startup bytecode writes disabled");
+ 
+   // getpath must not depend on argv[0] or the current directory: the PS4
+   // sandbox can start Kodi with an unusable cwd, and a getcwd() failure
+--- a/xbmc/interfaces/python/PythonInvoker.cpp
++++ b/xbmc/interfaces/python/PythonInvoker.cpp
+@@ -50,6 +50,9 @@
+ #include <cassert>
+ #include <chrono>
+ #include <iterator>
++#if defined(TARGET_PS4)
++#include <unistd.h>
++#endif
+ 
+ #ifdef TARGET_WINDOWS
+ extern "C" FILE* fopen_utf8(const char* _Filename, const char* _Mode);
+@@ -222,6 +225,17 @@
+     m_languageHook = new XBMCAddon::Python::PythonLanguageHook(l_threadState->interp);
+     m_languageHook->RegisterMe();
+ 
++#if defined(TARGET_PS4)
++    // Keep bootstrap read-only. Let importlib cache installed modules with
++    // normal timestamp/size checks only in user add-on interpreters.
++    if (realFilename.rfind("/data/kodi/", 0) == 0 &&
++        access("/data/kodi/no-python-cache", F_OK) != 0 &&
++        PySys_SetObject("dont_write_bytecode", Py_False) < 0)
++    {
++      PyErr_Clear();
++      CLog::Log(LOGWARNING, "PS4 Python: cannot enable add-on bytecode cache");
++    }
++#endif
+     onInitialization();
+     setState(InvokerStateInitialized);
+ 
+@@ -361,6 +375,11 @@
+         setState(InvokerStateRunning);
+         XBMCAddon::Python::PyContext
+             pycontext; // this is a guard class that marks this callstack as being in a python context
++#if defined(TARGET_PS4)
++        CLog::Log(LOGINFO, "PS4 Python invoker={} new={} setup_ms={}", GetId(), newInterp,
++                  std::chrono::duration_cast<std::chrono::milliseconds>(
++                      std::chrono::steady_clock::now() - startTime).count());
++#endif
+         executeScript(fp, realFilename, moduleDict);
+       }
+       else
+@@ -423,6 +442,12 @@
+     onError(exceptionType, exceptionValue, exceptionTraceback);
+   }
+ 
++#if defined(TARGET_PS4)
++  const auto returned = std::chrono::steady_clock::now();
++  CLog::Log(LOGINFO, "PS4 Python invoker={} elapsed_ms={} done={}", GetId(),
++            std::chrono::duration_cast<std::chrono::milliseconds>(returned - startTime).count(),
++            stateToSet == InvokerStateScriptDone);
++#endif
+   std::unique_lock lock(m_critical);
+   // no need to do anything else because the script has already stopped
+   if (failed)
+@@ -463,6 +488,12 @@
+ 
+   assert(m_threadState != nullptr);
+   PyEval_ReleaseThread(m_threadState);
++#if defined(TARGET_PS4)
++  const auto cleanup = std::chrono::duration_cast<std::chrono::milliseconds>(
++      std::chrono::steady_clock::now() - returned).count();
++  if (cleanup >= 100)
++    CLog::Log(LOGINFO, "PS4 Python invoker={} cleanup_ms={}", GetId(), cleanup);
++#endif
+ 
+   setState(stateToSet);
+ 
