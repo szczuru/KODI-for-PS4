@@ -1,0 +1,131 @@
+--- a/xbmc/guilib/GUIControlFactory.cpp
++++ b/xbmc/guilib/GUIControlFactory.cpp
+@@ -448,6 +448,17 @@
+   if (background && StringUtils::CompareNoCase(background, "true", 4) == 0)
+     image.useLarge = true;
+   image.filename = pNode->FirstChild() ? pNode->FirstChild()->Value() : "";
++#if defined(TARGET_PS4)
++  // The source dialog pairs a scaled photo with a small, nine-slice
++  // rounded mask. Avoid the dual-sampler draw on this one dynamic image.
++  if (border && image.m_infill &&
++      StringUtils::EqualsNoCase(image.filename, "$INFO[Window.Property(item.art.poster)]") &&
++      StringUtils::EndsWithNoCase(image.diffuse, "diffuse/poster.png"))
++  {
++    image.diffuse.clear();
++    image.border = CRect(0, 0, 0, 0);
++  }
++#endif
+   return true;
+ }
+ 
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -66,6 +66,7 @@
+   STATE_NONE,
+   STATE_SW_SINGLE,
+   STATE_HW_SINGLE,
++  STATE_HW_ACTIVE,
+   STATE_HW_FAILED,
+   STATE_SW_MULTI
+ };
+@@ -377,6 +378,20 @@
+     pCodec = avcodec_find_decoder_by_name("av1");
+ 
+ #if defined(TARGET_PS4)
++  // Keep the experiment independent of AVC. Require known Main 8-bit
++  // geometry. Unknown streams and Main10 stay on the software path.
++  const bool hevcTrial = hints.codec == AV_CODEC_ID_HEVC && m_decoderState == STATE_NONE &&
++                         !(hints.codecOptions & CODEC_FORCE_SOFTWARE) &&
++                         access("/data/kodi/videodec2-hevc", F_OK) == 0;
++  if (hevcTrial)
++  {
++    if (hints.profile == AV_PROFILE_HEVC_MAIN && hints.bitdepth == 8 && !doviProfile &&
++        hints.width > 0 && hints.width <= 1920 && !(hints.width & 1) &&
++        hints.height > 0 && hints.height <= 1088 && !(hints.height & 1))
++      pCodec = avcodec_find_decoder_by_name("hevc_videodec2");
++    CLog::Log(LOGINFO, "PS4 HEVC profile={} depth={} {}x{} selected={}", hints.profile,
++              hints.bitdepth, hints.width, hints.height, pCodec ? pCodec->name : "software");
++  }
+   /* Optional PS4 Videodec2 (libSceVideodec2) H.264 hardware decoder.
+    * Kept behind /data/kodi/videodec2 so the software path remains the
+    * default until the hardware decoder is validated on console. */
+@@ -392,6 +407,10 @@
+   }
+ #endif
+ 
++#if defined(TARGET_PS4)
++  if (!pCodec && hints.codec == AV_CODEC_ID_HEVC)
++    pCodec = avcodec_find_decoder_by_name("hevc");
++#endif
+   if (!pCodec)
+     pCodec = avcodec_find_decoder(hints.codec);
+ 
+@@ -516,6 +535,15 @@
+   av_dict_free(&codecOptions);
+   if (openResult < 0)
+   {
++#if defined(TARGET_PS4)
++    if (hevcTrial && std::strcmp(pCodec->name, "hevc_videodec2") == 0)
++    {
++      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 open failed ({}), using software", openResult);
++      avcodec_free_context(&m_pCodecContext);
++      m_decoderState = STATE_HW_FAILED;
++      return Open(hints, options);
++    }
++#endif
+     CLog::Log(LOGDEBUG,"CDVDVideoCodecFFmpeg::Open() Unable to open codec");
+     avcodec_free_context(&m_pCodecContext);
+     return false;
+@@ -637,7 +665,12 @@
+   if(m_pHardware)
+     m_name += "-" + m_pHardware->Name();
+ 
++#if defined(TARGET_PS4)
++  const bool videoDec2 = m_name == "ff-hevc_videodec2" || m_name == "ff-h264_videodec2";
++  m_processInfo.SetVideoDecoderName(m_name, videoDec2 || m_pHardware != nullptr);
++#else
+   m_processInfo.SetVideoDecoderName(m_name, m_pHardware ? true : false);
++#endif
+ 
+   CLog::Log(LOGDEBUG, "CDVDVideoCodecFFmpeg - Updated codec: {}", m_name);
+ }
+@@ -730,6 +763,13 @@
+   // error
+   else if (ret)
+   {
++#if defined(TARGET_PS4)
++    if (m_pCodecContext->codec && std::strcmp(m_pCodecContext->codec->name, "hevc_videodec2") == 0)
++    {
++      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 send error {}, reopening in software", ret);
++      m_decoderState = STATE_HW_FAILED;
++    }
++#endif
+     // handle VC_NOBUFFER error for hw accel
+     if (m_pHardware)
+     {
+@@ -829,6 +869,25 @@
+               m_pDecodedFrame->linesize[0]);
+ #endif
+ 
++#if defined(TARGET_PS4)
++  if (m_pCodecContext->codec && std::strcmp(m_pCodecContext->codec->name, "hevc_videodec2") == 0)
++  {
++    if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_EOF)
++    {
++      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 receive error {}, reopening in software", ret);
++      m_decoderState = STATE_HW_FAILED;
++    }
++    else if (!ret && m_decoderState == STATE_HW_SINGLE)
++    {
++      CLog::Log(LOGINFO, "PS4 HEVC Videodec2 first frame {}x{} fmt={}", m_pDecodedFrame->width,
++                m_pDecodedFrame->height, static_cast<int>(m_pDecodedFrame->format));
++      m_decoderState = STATE_HW_ACTIVE;
++    }
++    // Videodec2 only emits a picture once it has valid references.
++    if (!ret && m_decoderState == STATE_HW_ACTIVE)
++      m_started = true;
++  }
++#endif
+   if (m_decoderState == STATE_HW_FAILED && !m_pHardware)
+     return VC_REOPEN;
+ 

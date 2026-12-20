@@ -127,10 +127,13 @@ PY
       cp "$ROOT_DIR/port/python/sitecustomize.py" \
         "$STAGE/media/kodi/system/python/lib/python3.14/sitecustomize.py"
     fi
+    # Orbis has no fork/exec. Use CPython's native no-process branch
+    # so libraries can import subprocess without _posixsubprocess.
+    pyroot="$STAGE/media/kodi/system/python/lib/python3.14"
+    python3 -I "$ROOT_DIR/scripts/ps4-stdlib.py" "$pyroot/subprocess.py"
     # Immutable stdlib only. PFS timestamps can change during packaging.
     # Installed add-ons keep CPython's normal cache validation.
     if python3 -c 'import sys; sys.exit(sys.implementation.cache_tag != "cpython-314")'; then
-      pyroot="$STAGE/media/kodi/system/python/lib/python3.14"
       python3 -I -m compileall -q -o 0 --invalidation-mode unchecked-hash \
         -s "$STAGE" -p /app0 -x '/(test|tests|idlelib|tkinter|turtledemo|ensurepip)/' "$pyroot"
       test -s "$pyroot/__pycache__/sitecustomize.cpython-314.pyc"

@@ -1,10 +1,13 @@
 From: Kodi PS4 port
-Subject: [PATCH] libavcodec: PS4 Videodec2 H.264 hardware decoder
+Subject: [PATCH] libavcodec: PS4 Videodec2 AVC and optional HEVC Main
 
 Port of the wiliwili/Moonlight-ps4 Videodec2 decoder to FFmpeg 9.0.2.
 Adds h264_videodec2 (NV12 output), the Orbis module loader and direct-memory
 helpers, and the configure/Makefile registration.  The decoder is selected
 by Kodi only when /data/kodi/videodec2 exists.
+HEVC has its own opt-in /data/kodi/videodec2-hevc. ABI reference:
+https://github.com/dartheniak/jaja-video-player/blob/ce54be70281c858d0d16440271158486bb53e858/src/player.h
+The Main10 and UHD paths are deliberately not advertised.
 ---
 --- a/configure
 +++ b/configure
@@ -24,10 +27,12 @@ by Kodi only when /data/kodi/videodec2 exists.
  "
  
  EXTERNAL_LIBRARY_GPLV3_LIST="
-@@ -3648,6 +3650,8 @@
+@@ -3648,6 +3650,10 @@
  h264_qsv_encoder_select="atsc_a53 qsvenc"
  h264_rkmpp_decoder_deps="rkmpp"
  h264_rkmpp_decoder_select="h264_mp4toannexb_bsf"
++hevc_videodec2_decoder_deps="videodec2"
++hevc_videodec2_decoder_select="hevc_mp4toannexb_bsf"
 +h264_videodec2_decoder_deps="videodec2"
 +h264_videodec2_decoder_select="h264_mp4toannexb_bsf"
  h264_rkmpp_encoder_deps="rkmpp"
@@ -44,10 +49,11 @@ by Kodi only when /data/kodi/videodec2 exists.
  if enabled gcrypt; then
 --- a/libavcodec/Makefile
 +++ b/libavcodec/Makefile
-@@ -445,6 +445,7 @@
+@@ -445,6 +445,8 @@
  OBJS-$(CONFIG_H264_QSV_DECODER)        += qsvdec.o
  OBJS-$(CONFIG_H264_QSV_ENCODER)        += qsvenc_h264.o
  OBJS-$(CONFIG_H264_RKMPP_DECODER)      += rkmppdec.o
++OBJS-$(CONFIG_HEVC_VIDEODEC2_DECODER)  += videodec2dec.o videodec2dec_orbis.o
 +OBJS-$(CONFIG_H264_VIDEODEC2_DECODER)  += videodec2dec.o videodec2dec_orbis.o
  OBJS-$(CONFIG_H264_RKMPP_ENCODER)      += rkmppenc.o
  OBJS-$(CONFIG_H264_VAAPI_ENCODER)      += vaapi_encode_h264.o h264_levels.o \
@@ -62,7 +68,7 @@ by Kodi only when /data/kodi/videodec2 exists.
  SKIPHEADERS-$(CONFIG_V4L2_M2M)         += v4l2_buffers.h v4l2_context.h v4l2_m2m.h
 --- a/libavcodec/allcodecs.c
 +++ b/libavcodec/allcodecs.c
-@@ -154,6 +154,7 @@
+@@ -154,12 +154,14 @@
  extern const FFCodec ff_h264_mmal_decoder;
  extern const FFCodec ff_h264_qsv_decoder;
  extern const FFCodec ff_h264_rkmpp_decoder;
@@ -70,9 +76,16 @@ by Kodi only when /data/kodi/videodec2 exists.
  extern const FFCodec ff_h264_rkmpp_encoder;
  extern const FFCodec ff_hap_encoder;
  extern const FFCodec ff_hap_decoder;
+ extern const FFCodec ff_hevc_decoder;
+ extern const FFCodec ff_hevc_qsv_decoder;
+ extern const FFCodec ff_hevc_rkmpp_decoder;
++extern const FFCodec ff_hevc_videodec2_decoder;
+ extern const FFCodec ff_hevc_rkmpp_encoder;
+ extern const FFCodec ff_hevc_v4l2m2m_decoder;
+ extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1089 @@
+@@ -0,0 +1,1220 @@
 +/*
 + * PS4 Videodec2 H.264 hardware decoder.
 + *
@@ -258,6 +271,9 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    int logged_decode_err;
 +    int logged_no_picture;
 +    int key_pending;
++    unsigned hevc_pending;
++    unsigned hevc_in_use;
++    unsigned hevc_drained;
 +
 +    /* Options. */
 +    int pipeline_depth;
@@ -682,9 +698,15 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    size_t align, stride;
 +    int ret, count;
 +
-+    if (avctx->codec_id != AV_CODEC_ID_H264) {
-+        av_log(avctx, AV_LOG_ERROR, "videodec2: only H.264 is supported.\n");
++    const int hevc = avctx->codec_id == AV_CODEC_ID_HEVC;
++    if (!hevc && avctx->codec_id != AV_CODEC_ID_H264)
 +        return AVERROR(EINVAL);
++    if (hevc) {
++        if (avctx->coded_width > 1920 || avctx->coded_height > 1088 ||
++            (avctx->coded_width & 1) || (avctx->coded_height & 1) ||
++            avctx->bits_per_raw_sample != 8)
++            return AVERROR(EINVAL);
++        s->pipeline_depth = 1;
 +    }
 +
 +    avctx->pix_fmt = AV_PIX_FMT_NV12;
@@ -703,7 +725,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    s->width  = avctx->coded_width;
 +    s->height = avctx->coded_height;
 +
-+    ret = videodec2_load(&s->api);
++    ret = videodec2_load(&s->api, hevc);
 +    if (ret < 0) {
 +        av_log(avctx, AV_LOG_ERROR,
 +               "videodec2: failed to load libSceVideodec2 (0x%08x).\n",
@@ -726,11 +748,33 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    videodec2_fill_decoder_config_ex(&dc, s->api.queue, s->width, s->height,
 +                                     s->pipeline_depth, s->thread_prio);
 +
++    if (hevc) {
++        dc.codecType = 974921;
++        dc.profile = 1;    /* HEVC Main */
++        dc.maxLevel = 123; /* 4.1 */
++        dc.maxDpbFrameCount = 8;
++        dc.cpuThreadPriority = -1;
++    }
++
 +    memset(&dm, 0, sizeof(dm));
 +    dm.thisSize = sizeof(dm);
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: QueryDecoderMemoryInfo start thisSize=%zu\n", sizeof(dm));
 +    ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
++    if (hevc && ret != 0) {
++        dc.resourceType = 2;
++        memset(&dm, 0, sizeof(dm));
++        dm.thisSize = sizeof(dm);
++        ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
++    }
++    if (hevc && (ret || !dm.maxFrameBufferSize || dm.maxFrameBufferSize > (16u << 20) ||
++                 dm.cpuMemorySize > (256u << 20) || dm.cpuGpuMemorySize > (256u << 20) ||
++                 dm.gpuMemorySize > (256u << 20) ||
++                 (dm.frameBufferAlignment & (dm.frameBufferAlignment - 1)))) {
++        av_log(avctx, AV_LOG_ERROR, "videodec2: HEVC query refused rc=0x%08x.\n", (unsigned)ret);
++        ret = AVERROR_EXTERNAL;
++        goto fail;
++    }
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: QueryDecoderMemoryInfo rc=0x%08x cpu=%llu gpu=%llu cpuGpu=%llu fb=%llu\n",
 +           (unsigned)ret, (unsigned long long)dm.cpuMemorySize,
@@ -796,6 +840,9 @@ by Kodi only when /data/kodi/videodec2 exists.
 +        if (count > ORBIS_VIDEODEC2_MAX_PIPELINE_DEPTH + VD2_FB_SLACK)
 +            count = ORBIS_VIDEODEC2_MAX_PIPELINE_DEPTH + VD2_FB_SLACK;
 +
++        /* Keep all DPB surfaces until the corresponding output is copied. */
++        if (hevc)
++            count = 12;
 +        if (stride > SIZE_MAX / (size_t)count) {
 +            ret = AVERROR(ENOMEM);
 +            goto fail;
@@ -827,9 +874,14 @@ by Kodi only when /data/kodi/videodec2 exists.
 +           (uint64_t)s->fb_stride, s->fb_count, s->au_count);
 +
 +    av_log(avctx, AV_LOG_INFO,
-+           "videodec2: CreateDecoder start depth=%u dpb=4 thisSize=%zu\n",
-+           dc.decodePipelineDepth, sizeof(dc));
++           "videodec2: CreateDecoder start depth=%u dpb=%d thisSize=%zu\n",
++           dc.decodePipelineDepth, dc.maxDpbFrameCount, sizeof(dc));
 +    ret = s->api.CreateDecoder(&dc, &dm, &s->dec);
++    if (hevc && (ret || !s->dec)) {
++        av_log(avctx, AV_LOG_ERROR, "videodec2: HEVC create failed 0x%08x.\n", (unsigned)ret);
++        ret = AVERROR_EXTERNAL;
++        goto fail;
++    }
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: CreateDecoder rc=0x%08x dec=%p\n",
 +           (unsigned)ret, s->dec);
@@ -845,11 +897,11 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    return 0;
 +
 +fail:
-+    videodec2_free_memories(s);
 +    if (s->dec && s->api.DeleteDecoder) {
 +        s->api.DeleteDecoder(s->dec);
 +        s->dec = NULL;
 +    }
++    videodec2_free_memories(s);
 +    if (s->loaded) {
 +        videodec2_unload(&s->api);
 +        s->loaded = 0;
@@ -906,10 +958,13 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    OrbisVideodec2OutputInfo out;
 +    int idx, ret, au_len, pitch, w, h, disp_w, disp_h;
 +    uint8_t *au;
++    const int hevc = avctx->codec_id == AV_CODEC_ID_HEVC;
++    const int drain = pkt->size <= 0;
++    int slot = -1;
 +
 +    *got_frame = 0;
 +
-+    if (pkt->size <= 0)
++    if (drain && (!hevc || s->hevc_drained))
 +        return 0;
 +
 +    if (!s->dec)
@@ -918,6 +973,20 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    if (!s->fb_mem.ptr || s->fb_count <= 0) {
 +        av_log(avctx, AV_LOG_ERROR, "videodec2: no framebuffer allocated.\n");
 +        return AVERROR_EXTERNAL;
++    }
++
++    if (hevc) {
++        for (int i = 0; i < s->fb_count; ++i) {
++            if (!(s->hevc_in_use & (1u << i))) {
++                slot = i;
++                break;
++            }
++        }
++        if (slot < 0 || (!drain && ++s->hevc_pending > 32))
++            return AVERROR_EXTERNAL;
++        s->fb_next = slot;
++        if (drain)
++            goto submit;
 +    }
 +
 +    idx = s->au_next;
@@ -929,7 +998,25 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    au = s->au_mem[idx].ptr;
 +    s->au_next = (s->au_next + 1) % s->au_count;
 +
-+    au_len = videodec2_build_au(s, au, s->au_mem[idx].size, pkt->data, pkt->size);
++    if (hevc) {
++        /* hevc_mp4toannexb already supplies the HEVC parameter sets.
++         * Never run the AVC SPS editor on HEVC access units. */
++        memcpy(au, pkt->data, pkt->size);
++        /* Kodi does not set AV_PKT_FLAG_KEY. Identify HEVC IRAP NALs. */
++        for (int i = 0; i <= pkt->size - 5; ++i) {
++            if (au[i] || au[i+1] || au[i+2] != 1)
++                continue;
++            const int type = (au[i+3] >> 1) & 63;
++            if (type <= 31) {
++                if (type >= 16 && type <= 21)
++                    s->key_pending = 1;
++                break;
++            }
++        }
++        au_len = pkt->size;
++    } else {
++        au_len = videodec2_build_au(s, au, s->au_mem[idx].size, pkt->data, pkt->size);
++    }
 +    if (au_len < 0) {
 +        av_log(avctx, AV_LOG_ERROR, "videodec2: AU assembly failed.\n");
 +        return au_len;
@@ -947,6 +1034,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    in.ptsData  = pkt->pts;
 +    in.dtsData  = pkt->dts;
 +
++submit:
 +    memset(&fb, 0, sizeof(fb));
 +    fb.thisSize        = sizeof(fb);
 +    fb.frameBuffer     = (uint8_t *)s->fb_mem.ptr +
@@ -957,7 +1045,23 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    memset(&out, 0, sizeof(out));
 +    out.thisSize = sizeof(out);
 +
-+    ret = s->api.Decode(s->dec, &in, &fb, &out);
++    ret = drain ? s->api.Flush(s->dec, &fb, &out)
++                : s->api.Decode(s->dec, &in, &fb, &out);
++    if (hevc) {
++        if (drain && (ret != 0 || !out.isValid)) {
++            s->hevc_drained = 1;
++            return 0;
++        }
++        if (ret != 0 || out.isErrorFrame)
++            return AVERROR_EXTERNAL;
++        if (fb.isAccepted)
++            s->hevc_in_use |= 1u << slot;
++        if (!out.isValid)
++            return pkt->size;
++        if (!out.frameBuffer)
++            return AVERROR_INVALIDDATA;
++        s->hevc_pending = 0;
++    }
 +    /* The wrapper maps VdecCore NO_PICTURE (0x80c00010) to
 +     * 0x811d0303 (INVALID_SEQUENCE).  It means "no output picture yet",
 +     * not a broken stream: keep the DPB and feed the next AU. */
@@ -1015,6 +1119,17 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    w     = out.frameWidth  ? (int)out.frameWidth  : s->width;
 +    h     = out.frameHeight ? (int)out.frameHeight : s->height;
 +
++    if (hevc) {
++        const uintptr_t offset = (uintptr_t)out.frameBuffer - (uintptr_t)s->fb_mem.ptr;
++        if (offset >= s->fb_mem.size || offset % s->fb_stride ||
++            offset / s->fb_stride >= (uintptr_t)s->fb_count ||
++            w <= 0 || w > 1920 || h <= 0 || h > 1088 || (w & 1) || (h & 1) ||
++            pitch < w || pitch > 4096 ||
++            (size_t)pitch * h * 3 / 2 > s->fb_stride || out.frameBufferSize > s->fb_stride)
++            return AVERROR_INVALIDDATA;
++        s->hevc_in_use &= ~(1u << (offset / s->fb_stride));
++    }
++
 +    /* Crop the macroblock padding (1080 -> 1088) for presentation.  The
 +     * padded height is still needed to locate the UV plane. */
 +    disp_w = avctx->width > 0 ? FFMIN(w, avctx->width) : (s->width > 0 && w > s->width ? s->width : w);
@@ -1064,7 +1179,15 @@ by Kodi only when /data/kodi/videodec2 exists.
 +        }
 +    }
 +
-+    {
++    if (hevc) {
++        /* Query the display picture, not the most recently submitted AU.
++         * The descriptor holds the input pts/dts at offsets 16 and 24. */
++        uint64_t info[0xb8 / sizeof(uint64_t)] = { 0xb8 };
++        if (s->api.GetHevcPictureInfo(&out, info) != 0)
++            return AVERROR_EXTERNAL;
++        frame->pts = (int64_t)info[2];
++        frame->pkt_dts = (int64_t)info[3];
++    } else {
 +        const uintptr_t slot_base = (uintptr_t)fb.frameBuffer;
 +        const uintptr_t frame_off = (uintptr_t)out.frameBuffer - slot_base;
 +        const uintptr_t info_off = frame_off + (uintptr_t)out.frameBufferSize;
@@ -1079,6 +1202,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +         * display-order timestamp when B-frames reorder the output. */
 +        if (out.frameBufferSize > 0 && (uintptr_t)out.frameBuffer >= slot_base &&
 +            frame_off <= fb.frameBufferSize &&
++            out.frameBufferSize <= fb.frameBufferSize - frame_off &&
 +            sizeof(OrbisVideodec2AvcPictureInfo) <=
 +                fb.frameBufferSize - info_off) {
 +            const OrbisVideodec2AvcPictureInfo *pic =
@@ -1119,6 +1243,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +
 +    if (s->dec && s->api.Reset)
 +        s->api.Reset(s->dec);
++    s->hevc_pending = s->hevc_in_use = s->hevc_drained = 0;
 +    s->fb_next    = 0;
 +    s->au_next    = 0;
 +    s->err_streak = 0;
@@ -1162,9 +1287,28 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    .bsfs           = "h264_mp4toannexb",
 +    .p.wrapper_name = "videodec2",
 +};
++
++const FFCodec ff_hevc_videodec2_decoder = {
++    .p.name         = "hevc_videodec2",
++    CODEC_LONG_NAME("HEVC Main 8-bit (PS4 Videodec2)"),
++    .p.type         = AVMEDIA_TYPE_VIDEO,
++    .p.id           = AV_CODEC_ID_HEVC,
++    .priv_data_size = sizeof(Videodec2DecodeContext),
++    .init           = videodec2_init_decoder,
++    .close          = videodec2_close_decoder,
++    FF_CODEC_DECODE_CB(videodec2_decode),
++    .flush          = videodec2_flush,
++    .p.priv_class   = &videodec2_dec_class,
++    .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_AVOID_PROBING |
++                      AV_CODEC_CAP_HARDWARE,
++    .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP |
++                      FF_CODEC_CAP_NOT_INIT_THREADSAFE,
++    .bsfs           = "hevc_mp4toannexb",
++    .p.wrapper_name = "videodec2",
++};
 --- /dev/null
 +++ b/libavcodec/videodec2dec.h
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,270 @@
 +/*
 + * PS4 Videodec2 (libSceVideodec2) type definitions.
 + *
@@ -1409,6 +1553,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    sceVideodec2ReleaseComputeQueue_t     ReleaseComputeQueue;
 +    sceVideodec2QueryDecoderMemoryInfo_t  QueryDecoderMemoryInfo;
 +    sceVideodec2CreateDecoder_t           CreateDecoder;
++    int32_t (*GetHevcPictureInfo)(const OrbisVideodec2OutputInfo *, void *);
 +    sceVideodec2DeleteDecoder_t           DeleteDecoder;
 +    sceVideodec2Decode_t                  Decode;
 +    sceVideodec2Flush_t                   Flush;
@@ -1419,7 +1564,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 + * Platform glue, implemented in videodec2dec_orbis.c.  Returns 0 on
 + * success, a raw 0x8xxxxxxx SCE error otherwise.
 + */
-+int  videodec2_load(videodec2_api_t *api);
++int  videodec2_load(videodec2_api_t *api, int hevc);
 +void videodec2_unload(videodec2_api_t *api);
 +int  videodec2_ensure_compute_queue(videodec2_api_t *api);
 +
@@ -1436,7 +1581,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +#endif /* AVCODEC_VIDEODEC2DEC_H */
 --- /dev/null
 +++ b/libavcodec/videodec2dec_orbis.c
-@@ -0,0 +1,454 @@
+@@ -0,0 +1,460 @@
 +/*
 + * PS4 Videodec2 platform glue.
 + *
@@ -1650,7 +1795,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    return 0;
 +}
 +
-+int videodec2_load(videodec2_api_t *api)
++int videodec2_load(videodec2_api_t *api, int hevc)
 +{
 +    int mod;
 +
@@ -1699,8 +1844,14 @@ by Kodi only when /data/kodi/videodec2 exists.
 +    VD2_SYMBOL(QueryComputeMemoryInfo, "sceVideodec2QueryComputeMemoryInfo");
 +    VD2_SYMBOL(AllocateComputeQueue,   "sceVideodec2AllocateComputeQueue");
 +    VD2_SYMBOL(ReleaseComputeQueue,    "sceVideodec2ReleaseComputeQueue");
-+    VD2_SYMBOL(QueryDecoderMemoryInfo, "sceVideodec2QueryDecoderMemoryInfo");
-+    VD2_SYMBOL(CreateDecoder,          "sceVideodec2CreateDecoder");
++    if (hevc) {
++        VD2_SYMBOL(QueryDecoderMemoryInfo, "sceVideodec2QueryHevcDecoderMemoryInfo");
++        VD2_SYMBOL(CreateDecoder,          "sceVideodec2CreateHevcDecoder");
++        VD2_SYMBOL(GetHevcPictureInfo,     "sceVideodec2GetHevcPictureInfo");
++    } else {
++        VD2_SYMBOL(QueryDecoderMemoryInfo, "sceVideodec2QueryDecoderMemoryInfo");
++        VD2_SYMBOL(CreateDecoder,          "sceVideodec2CreateDecoder");
++    }
 +    VD2_SYMBOL(DeleteDecoder,          "sceVideodec2DeleteDecoder");
 +    VD2_SYMBOL(Decode,                 "sceVideodec2Decode");
 +    VD2_SYMBOL(Flush,                  "sceVideodec2Flush");
@@ -1867,7 +2018,7 @@ by Kodi only when /data/kodi/videodec2 exists.
 +        memset(dm, 0, sizeof(*dm));
 +}
 +
-+int videodec2_load(videodec2_api_t *api)
++int videodec2_load(videodec2_api_t *api, int hevc)
 +{
 +    if (api) {
 +        memset(api, 0, sizeof(*api));

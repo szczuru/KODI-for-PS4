@@ -1,6 +1,6 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 45
+patches 46
 overlay 22
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
@@ -48,9 +48,10 @@ a2b46005af60a02c3b21f2c3b203942994b8ac9fd92ad585a77d3908656b4021  patches/0042-p
 094fc94ef75ecafb79a3bd411b3119c3a791350508a46028cb0a95dcbfdfa3a4  patches/0043-ps4-socket-signals-settings-and-hls-work-in-progress.patch
 6000346d5a1429903fc469a5fb91e5694e18e6b0f1e176c108a12e7afb7ca917  patches/0044-ps4-tcp-install-budget-and-shutdown-work-in-progress.patch
 ea4c4e169685121bbd6c89f736a69457d38e351e46240261978d52cb7934617d  patches/0045-ps4-video-buffers-and-descriptor-pressure-work-in-progress.patch
+1906807f4a7c21e8dcbf4596073c96d3f1f9af4cff2b3bbf6e9f687511478daf  patches/0046-ps4-source-dialog-and-opt-in-hevc-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
-89f9c7b0e4234afdae32d155ed6fc016b04194781c6cf8df95181e3e760ba055  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
+ad6a173aa903e216f15d3c063f12323f5690753a39aa07bf907fd3673e321e41  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
 30d8c9d822ae9d82c7e735c9922ea495869c6defeb775a5b1e64b965162990aa  ./tools/depends/target/ffmpeg/018-ffmpeg-all-ps4-tls-session-resume.patch
 17795737f18dc9861a48a767af2f9bf8fe35dfa329ff5d775d0d9b5ee0421f81  ./tools/depends/target/ffmpeg/019-ffmpeg-all-ps4-native-http.patch
 7a4943ff8fe77a1252a29298197c60f7e22919c1d0381613ce6e6a60068667ce  ./xbmc/cores/VideoPlayer/PS4VideoTrace.h
