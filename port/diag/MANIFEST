@@ -1,7 +1,7 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 50
-overlay 22
+patches 51
+overlay 23
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
 b46f49dc71984b602ee24d0248ef917da198d8173084993e0647ab85804b4f8f  patches/0002-ps4-ABI-compatibility-for-the-Orbis-toolchain.patch
@@ -53,6 +53,7 @@ a614a5d4f9526749a992126dc97063b100a423388fb8bf2c27e7a5086b94500d  patches/0047-p
 8d85ffb4c371789887e8230c4da84aaa466d821af592cbab8946647f0cff6c23  patches/0048-ps4-image-oom-and-uhd-readback-work-in-progress.patch
 97efb77831e490fd8892e0b43a586b17745c086a78af73e5b61679ab494299ac  patches/0049-ps4-uhd-memory-and-audio-port-reuse-work-in-progress.patch
 54f3a26ca2ae3c371182364154180356c764996ef64c10270f1a7af70050fea5  patches/0050-ps4-uhd-pacing-and-subtitle-atlas-work-in-progress.patch
+30df6398471499b2035fe5a0979ff16e382d0b7146d3ed9614427dfd6ad08d23  patches/0051-ps4-on-demand-read-only-usb-check-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
 59d08097db5d9d3223266bc2593d77c9595f4edf3c134db8cceea0fa605374bd  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
@@ -74,4 +75,5 @@ ca900a6b3b7e716149b4b7ffa38d6e782d436f9bce1abadf178ce6d208ec466e  ./xbmc/platfor
 4b7e500ae659328b787c894012a3fb4f06caf9746ea1378d90f13a8b5fd54c60  ./xbmc/platform/ps4/PS4RuntimePolicy.h
 9a1a9fae99aed497836ce00c5b24e5082c31aca9065b4f4bf9da73c42a371fc2  ./xbmc/platform/ps4/PS4Socket.cpp
 121f06a4cf94963f304929f680399a10ab93d99bc8258ecfa01cd6838549c96c  ./xbmc/platform/ps4/PS4Time.h
+75ca4e935ba28d44a3cc6e3622d69e70842f88e22be2c3b9d75c672a1aee41e5  ./xbmc/platform/ps4/PS4USBCheck.h
 d1727da021114c777bca03760aaa183fbb4ce1550e4a52af661936355c433d5a  ./xbmc/platform/ps4/PS4VideoMemory.h

@@ -22,6 +22,16 @@ The upstream results below have not yet been reproduced on our PS4 Slim
 The development series lists readable `/mnt/disc`, `/mnt/usb0` and
 `/mnt/usb1` directories as removable sources. The operating system must
 already expose the disc filesystem; this does not mount or decrypt discs.
+### Optional read-only USB diagnostic
+
+Zip the script.ps4.usbcheck directory under tools with the directory itself
+at the top level, install it from ZIP, then run it from Program add-ons.
+It asks a Kodi background job to enumerate visible da partitions and read
+one 4096-byte block per candidate through libkernel. The fixed path list
+also checks the first four MBR and GPT partitions on buses 0 through 3.
+No raw sectors, filenames or serial numbers are logged. See /data/kodi/ntfs-check.log.
+The check does not mount NTFS, claim a USB interface or change permissions.
+
 ### Video decoding in the development package
 
 A PS4 Slim on firmware 9.00 returned Videodec2 frames for AVC 1080p,

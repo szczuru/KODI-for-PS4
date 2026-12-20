@@ -1,0 +1,29 @@
+--- a/xbmc/interfaces/builtins/SystemBuiltins.cpp
++++ b/xbmc/interfaces/builtins/SystemBuiltins.cpp
+@@ -14,6 +14,18 @@
+ 
+ #if defined(__ORBIS__)
+ #include "platform/ps4/PS4Launcher.h"
++#include "platform/ps4/PS4USBCheck.h"
++#include "jobs/JobManager.h"
++
++static int CheckPS4USB(const std::vector<std::string>& params)
++{
++  const auto jobs = CServiceBroker::GetJobManager();
++  if (!jobs || params.size() != 1 || params.front().size() != 8 ||
++      params.front().find_first_not_of("0123456789") != std::string::npos)
++    return -1;
++  jobs->Submit([request = params.front()] { KODI::PLATFORM::PS4::USB::Inspect(request); });
++  return 0;
++}
+ 
+ /*! \brief Launch an installed PS4 application.
+  *  \param params The parameters.
+@@ -288,6 +300,7 @@
+            {"Execute shell commands and freezes Kodi until shell is closed", 1, Exec<1>}}
+ #if defined(__ORBIS__)
+           ,
++          {"checkps4usb", {"Check USB partition headers read-only", 1, CheckPS4USB}},
+           {"launchps4app", {"Launch a PS4 application by title id", 1, LaunchPS4App}}
+ #endif
+   };

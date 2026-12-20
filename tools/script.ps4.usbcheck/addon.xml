@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<addon id="script.ps4.usbcheck" name="PS4 - test USB (NTFS)" version="1.1.0" provider-name="PS4 Kodi">
+  <requires><import addon="xbmc.python" version="3.0.0"/></requires>
+  <extension point="xbmc.python.script" library="default.py">
+    <provides>executable</provides>
+  </extension>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="pl_PL">Wymaga Kodi z poleceniem CheckPS4USB. Sprawdza nagłówki partycji USB bez zapisu.</summary>
+    <summary lang="en_GB">Read-only USB partition header check for PS4.</summary>
+    <description lang="en_GB">Checks exposed partitions on demand. No mounts or writes to USB.</description>
+    <platform>all</platform>
+    <license>GPL-2.0-or-later</license>
+  </extension>
+</addon>

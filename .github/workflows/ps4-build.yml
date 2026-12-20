@@ -43,6 +43,11 @@ jobs:
         run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
       - name: Test Videodec2 readback, Main10 and image allocation failures
         run: python3 -I tools/test-ps4-video.py
+      - name: Test PS4 USB partition filtering and boot sectors
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie \
+            -Iport/diag/overlay/xbmc/platform/ps4 tests/ps4-usb.cpp -o /tmp/test-usb
+          /tmp/test-usb
       - name: Test PS4 AudioOut reuse and drain across stream changes
         run: bash scripts/test-ps4-audio.sh
       - name: Test PS4 app metadata, icons and JSON escaping
