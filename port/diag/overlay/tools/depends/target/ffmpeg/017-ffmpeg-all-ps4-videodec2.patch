@@ -82,7 +82,7 @@ Both decoders output NV12 for the console renderer.
  extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1314 @@
+@@ -0,0 +1,1325 @@
 +/*
 + * PS4 Videodec2 H.264 and HEVC hardware decoders.
 + *
@@ -251,7 +251,18 @@ Both decoders output NV12 for the console renderer.
 + * adjacent pair of luma samples or adjacent UV pairs independently. */
 +#if defined(__SSE2__)
 +#include <smmintrin.h>
-+__attribute__((target("sse4.1")))
++/* Clang folded a conditional _mm_stream_load_si128 / _mm_loadu_si128
++ * into unconditional MOVDQU in the PS4 release build. A WC read needs
++ * MOVNTDQA. This helper is called only on aligned, full 16-byte chunks. */
++static inline __attribute__((always_inline, target("sse4.1")))
++__m128i vd2_load_wc(const uint8_t *src)
++{
++    __m128i v;
++    __asm__ volatile("movntdqa %1, %0" : "=x"(v) : "m"(*(const __m128i *)src));
++    return v;
++}
++
++__attribute__((noinline, target("sse4.1")))
 +#endif
 +static void vd2_half_plane(uint8_t *dst, int dst_pitch, const uint8_t *src,
 +                           int pitch, int width, int height, int uv, int wc)
@@ -267,9 +278,9 @@ Both decoders output NV12 for the console renderer.
 +        const __m128i mask = uv ? _mm_setr_epi8(0,1,4,5,8,9,12,13,-1,-1,-1,-1,-1,-1,-1,-1)
 +                                : _mm_setr_epi8(0,2,4,6,8,10,12,14,-1,-1,-1,-1,-1,-1,-1,-1);
 +        for (; x + 16 <= width; x += 16) {
-+            __m128i r0 = stream ? _mm_stream_load_si128((__m128i *)(a + x))
++            __m128i r0 = stream ? vd2_load_wc(a + x)
 +                                : _mm_loadu_si128((const __m128i *)(a + x));
-+            __m128i r1 = stream ? _mm_stream_load_si128((__m128i *)(b + x))
++            __m128i r1 = stream ? vd2_load_wc(b + x)
 +                                : _mm_loadu_si128((const __m128i *)(b + x));
 +            __m128i v = _mm_avg_epu8(r0, r1);
 +            __m128i next = uv ? _mm_srli_si128(v, 2) : _mm_srli_si128(v, 1);

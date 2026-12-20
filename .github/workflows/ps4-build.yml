@@ -127,6 +127,13 @@ jobs:
               exit 1
             }
           done
+          # Check this function specifically. The older 1080p copy routine
+          # already has MOVNTDQA even if Clang drops it from UHD readback.
+          llvm-objdump --disassemble-symbols=vd2_half_plane build/kodi-core.elf > build/uhd-readback.asm
+          grep -qw movntdqa build/uhd-readback.asm || {
+            echo "::error::Missing streaming load in PS4 UHD readback"
+            exit 1
+          }
           /tmp/test-app-title dist/kodi-ps4-*.pkg
           PORT_DIR=port/diag bash scripts/kodi-port.sh check
       - name: Save build dependencies

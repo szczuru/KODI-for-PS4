@@ -53,7 +53,7 @@ a614a5d4f9526749a992126dc97063b100a423388fb8bf2c27e7a5086b94500d  patches/0047-p
 8d85ffb4c371789887e8230c4da84aaa466d821af592cbab8946647f0cff6c23  patches/0048-ps4-image-oom-and-uhd-readback-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
-de6717ac2c75c1ad084c44af711e4f6770b6c7c14dcd358aa3dfd1e30c3040bb  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
+4dfc0a11cec3c97c8e3cb171cb802a7cf14b7b0574eb19789e55fa0f3064eb4d  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
 30d8c9d822ae9d82c7e735c9922ea495869c6defeb775a5b1e64b965162990aa  ./tools/depends/target/ffmpeg/018-ffmpeg-all-ps4-tls-session-resume.patch
 17795737f18dc9861a48a767af2f9bf8fe35dfa329ff5d775d0d9b5ee0421f81  ./tools/depends/target/ffmpeg/019-ffmpeg-all-ps4-native-http.patch
 7a4943ff8fe77a1252a29298197c60f7e22919c1d0381613ce6e6a60068667ce  ./xbmc/cores/VideoPlayer/PS4VideoTrace.h
