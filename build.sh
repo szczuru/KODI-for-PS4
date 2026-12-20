@@ -367,6 +367,7 @@ fi
 # --- Configure and build ---------------------------------------------------
 if [[ -f "$PORT_DIR/overlay/xbmc/platform/ps4/PS4RepositoryXML.h" ]]; then
   bash "$ROOT_DIR/scripts/build-repository-expat.sh"
+  bash "$ROOT_DIR/scripts/build-ntfs-reader.sh"
 fi
 if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]]; then
   log "configuring build tree at $BUILD_DIR"

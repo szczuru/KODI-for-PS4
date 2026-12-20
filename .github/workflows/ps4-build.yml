@@ -32,7 +32,7 @@ jobs:
             libgif-dev libpng-dev libjpeg-dev liblzo2-dev libssl-dev zlib1g-dev \
             libgles-dev libegl-dev libfontconfig1-dev \
             autoconf automake libtool libtool-bin meson nasm bison flex gperf \
-            gettext unzip xz-utils libexpat1-dev libtinyxml2-dev libsqlite3-dev
+            gettext unzip xz-utils libexpat1-dev libtinyxml2-dev libsqlite3-dev ntfs-3g ntfs-3g-dev
           echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
           curl -fL --retry 3 -o /tmp/libssl1.1.deb \
             http://security.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2.24_amd64.deb
@@ -43,6 +43,8 @@ jobs:
         run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
       - name: Test Videodec2 readback, Main10 and image allocation failures
         run: python3 -I tools/test-ps4-video.py
+      - name: Read and seek in an NTFS image without modifying it
+        run: bash scripts/build-ntfs-reader.sh --test
       - name: Test PS4 USB partition filtering and boot sectors
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -no-pie \
