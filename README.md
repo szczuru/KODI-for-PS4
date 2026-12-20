@@ -22,7 +22,27 @@ The upstream results below have not yet been reproduced on our PS4 Slim
 The development series lists readable `/mnt/disc`, `/mnt/usb0` and
 `/mnt/usb1` directories as removable sources. The operating system must
 already expose the disc filesystem; this does not mount or decrypt discs.
-Hardware HEVC integration is still pending.
+### Video decoding in the development package
+
+A PS4 Slim on firmware 9.00 returned frames from Videodec2 for HEVC
+Main 720p24. UHD, Main10 and automatic AVC selection still need console
+validation. For known compatible profiles the port asks the firmware to
+create a decoder per stream. The selection log records an attempt.
+Look for `Videodec2 first frame` to confirm output and check for a later
+`hardware-fallback`. Unsupported inputs and failed probes use FFmpeg.
+
+- H.264 Baseline, Main and High 8-bit up to 1920x1088.
+- HEVC Main 8-bit and Main10 10-bit up to 4096x2160. The video surface
+  is converted to 8-bit NV12. This does not enable HDR or UHD display output.
+- Larger frames exceeding the shim's 4096-pixel texture limit are
+  decoded in software and scaled to fit 1920x1080 before texture upload.
+  Real-time 8K playback is not expected.
+- No enable file is needed. To force software create an empty
+  `/data/kodi/videodec2-off`, or use `videodec2-h264-off` or
+  `videodec2-hevc-off` in the same folder for one codec. Reopen the
+  video after changing a file. Remove the file to restore automatic selection.
+
+### Upstream status
 
 - Kodi core builds, links and starts on the PS4.
 - The Estuary GUI renders through the GNM/GLES shim; text, menus and the

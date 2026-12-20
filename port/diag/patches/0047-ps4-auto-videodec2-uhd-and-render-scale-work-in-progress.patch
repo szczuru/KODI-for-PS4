@@ -1,0 +1,357 @@
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -71,6 +71,58 @@
+   STATE_SW_MULTI
+ };
+ 
++#if defined(TARGET_PS4)
++namespace
++{
++bool IsPS4Decoder(const AVCodec* codec)
++{
++  return codec && codec->name &&
++         (std::strcmp(codec->name, "hevc_videodec2") == 0 ||
++          std::strcmp(codec->name, "h264_videodec2") == 0);
++}
++
++constexpr bool NeedsPS4Scale(int width, int height)
++{
++  // Both GL_MAX_TEXTURE_SIZE and the allocation guard in glshim use 4096.
++  return width > 4096 || height > 4096;
++}
++
++constexpr const char* PS4SoftwareReason(bool hevc, int width, int height, int profile,
++                                        int bits, int dovi, bool forced, bool retry)
++{
++  if (retry)
++    return "hardware-fallback";
++  if (forced)
++    return "forced-software";
++  if (dovi)
++    return "dolby-vision";
++  if (width <= 0 || height <= 0 || (width & 1) || (height & 1))
++    return "unknown-or-odd-size";
++  if (width > (hevc ? 4096 : 1920) || height > (hevc ? 2160 : 1088))
++    return "outside-decoder-size";
++  if (hevc)
++  {
++    if ((profile == AV_PROFILE_HEVC_MAIN && bits == 8) ||
++        (profile == AV_PROFILE_HEVC_MAIN_10 && bits == 10))
++      return nullptr;
++  }
++  else if (bits == 8 &&
++           (profile == AV_PROFILE_H264_BASELINE || profile == AV_PROFILE_H264_CONSTRAINED_BASELINE ||
++            profile == AV_PROFILE_H264_MAIN || profile == AV_PROFILE_H264_HIGH))
++    return nullptr;
++  return "unknown-or-unsupported-profile";
++}
++
++static_assert(!PS4SoftwareReason(true, 3840, 2160, AV_PROFILE_HEVC_MAIN, 8, 0, false, false));
++static_assert(!PS4SoftwareReason(true, 3840, 2160, AV_PROFILE_HEVC_MAIN_10, 10, 0, false, false));
++static_assert(!PS4SoftwareReason(false, 1920, 1080, AV_PROFILE_H264_HIGH, 8, 0, false, false));
++static_assert(PS4SoftwareReason(false, 1920, 1080, AV_PROFILE_H264_HIGH, 8, 0, false, true) != nullptr);
++static_assert(PS4SoftwareReason(true, 7680, 4320, AV_PROFILE_HEVC_MAIN, 8, 0, false, false) != nullptr);
++static_assert(PS4SoftwareReason(true, 1920, 1080, AV_PROFILE_HEVC_MAIN_10, 8, 0, false, false) != nullptr);
++static_assert(NeedsPS4Scale(7680, 4320) && !NeedsPS4Scale(4096, 2160));
++} // namespace
++#endif
++
+ enum EFilterFlags {
+   FILTER_NONE                =  0x0,
+   FILTER_DEINTERLACE_BWDIF   =  0x1,  //< use first deinterlace mode
+@@ -378,39 +430,36 @@
+     pCodec = avcodec_find_decoder_by_name("av1");
+ 
+ #if defined(TARGET_PS4)
+-  // Keep the experiment independent of AVC. Require known Main 8-bit
+-  // geometry. Unknown streams and Main10 stay on the software path.
+-  const bool hevcTrial = hints.codec == AV_CODEC_ID_HEVC && m_decoderState == STATE_NONE &&
+-                         !(hints.codecOptions & CODEC_FORCE_SOFTWARE) &&
+-                         access("/data/kodi/videodec2-hevc", F_OK) == 0;
+-  if (hevcTrial)
+-  {
+-    if (hints.profile == AV_PROFILE_HEVC_MAIN && hints.bitdepth == 8 && !doviProfile &&
+-        hints.width > 0 && hints.width <= 1920 && !(hints.width & 1) &&
+-        hints.height > 0 && hints.height <= 1088 && !(hints.height & 1))
+-      pCodec = avcodec_find_decoder_by_name("hevc_videodec2");
+-    CLog::Log(LOGINFO, "PS4 HEVC profile={} depth={} {}x{} selected={}", hints.profile,
+-              hints.bitdepth, hints.width, hints.height, pCodec ? pCodec->name : "software");
+-  }
+-  /* Optional PS4 Videodec2 (libSceVideodec2) H.264 hardware decoder.
+-   * Kept behind /data/kodi/videodec2 so the software path remains the
+-   * default until the hardware decoder is validated on console. */
+-  if (!pCodec && hints.codec == AV_CODEC_ID_H264 && m_decoderState == STATE_NONE &&
+-      !(hints.codecOptions & CODEC_FORCE_SOFTWARE) &&
+-      access("/data/kodi/videodec2", F_OK) == 0)
+-  {
+-    pCodec = avcodec_find_decoder_by_name("h264_videodec2");
+-    if (pCodec)
+-      CLog::Log(LOGINFO, "CDVDVideoCodecFFmpeg: Videodec2 hardware decoder selected");
+-    else
+-      CLog::Log(LOGWARNING, "CDVDVideoCodecFFmpeg: Videodec2 requested but not built");
+-  }
+-#endif
+-
+-#if defined(TARGET_PS4)
+-  if (!pCodec && hints.codec == AV_CODEC_ID_HEVC)
+-    pCodec = avcodec_find_decoder_by_name("hevc");
+-#endif
++  if (hints.codec == AV_CODEC_ID_HEVC || hints.codec == AV_CODEC_ID_H264)
++  {
++    const bool hevc = hints.codec == AV_CODEC_ID_HEVC;
++    const char* reason = PS4SoftwareReason(
++        hevc, hints.width, hints.height, hints.profile, hints.bitdepth, doviProfile,
++        (hints.codecOptions & CODEC_FORCE_SOFTWARE) != 0, m_decoderState != STATE_NONE);
++    if (!reason &&
++        (access("/data/kodi/videodec2-off", F_OK) == 0 ||
++         access(hevc ? "/data/kodi/videodec2-hevc-off" : "/data/kodi/videodec2-h264-off", F_OK) == 0))
++      reason = "disabled-by-file";
++    if (!reason)
++    {
++      pCodec = avcodec_find_decoder_by_name(hevc ? "hevc_videodec2" : "h264_videodec2");
++      if (!pCodec)
++        reason = "decoder-not-built";
++    }
++    CLog::Log(LOGINFO, "PS4 {} profile={} depth={} level={} {}x{} selected={} reason={}",
++              hevc ? "HEVC" : "H264", hints.profile, hints.bitdepth, hints.level, hints.width,
++              hints.height, pCodec ? pCodec->name : "software", reason ? reason : "probe");
++    if (!pCodec)
++    {
++      pCodec = avcodec_find_decoder_by_name(hevc ? "hevc" : "h264");
++      // Skip Kodi's generic single-thread hardware negotiation. This
++      // platform already decided to use the native software decoder.
++      if (m_decoderState == STATE_NONE && !(hints.codecOptions & CODEC_FORCE_SOFTWARE))
++        m_decoderState = STATE_HW_FAILED;
++    }
++  }
++#endif
++
+   if (!pCodec)
+     pCodec = avcodec_find_decoder(hints.codec);
+ 
+@@ -505,13 +554,18 @@
+ 
+   AVDictionary* codecOptions = nullptr;
+ #if defined(TARGET_PS4)
++  if (IsPS4Decoder(pCodec))
++  {
++    m_pCodecContext->level = hints.level;
++    av_dict_set_int(&codecOptions, "surface_bits", hints.bitdepth, 0);
++  }
+   if (pCodec && std::strcmp(pCodec->name, "h264_videodec2") == 0)
+   {
+-    int pipeline = 2;
++    int pipeline = 1;
+     if (std::FILE* f = std::fopen("/data/kodi/videodec2-pipeline", "r"))
+     {
+       if (std::fscanf(f, "%d", &pipeline) != 1)
+-        pipeline = 2;
++        pipeline = 1;
+       std::fclose(f);
+     }
+     pipeline = std::max(1, std::min(pipeline, 4));
+@@ -536,9 +590,9 @@
+   if (openResult < 0)
+   {
+ #if defined(TARGET_PS4)
+-    if (hevcTrial && std::strcmp(pCodec->name, "hevc_videodec2") == 0)
+-    {
+-      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 open failed ({}), using software", openResult);
++    if (IsPS4Decoder(pCodec))
++    {
++      CLog::Log(LOGWARNING, "PS4 {} open failed ({}), using software", pCodec->name, openResult);
+       avcodec_free_context(&m_pCodecContext);
+       m_decoderState = STATE_HW_FAILED;
+       return Open(hints, options);
+@@ -666,7 +720,7 @@
+     m_name += "-" + m_pHardware->Name();
+ 
+ #if defined(TARGET_PS4)
+-  const bool videoDec2 = m_name == "ff-hevc_videodec2" || m_name == "ff-h264_videodec2";
++  const bool videoDec2 = IsPS4Decoder(m_pCodecContext->codec);
+   m_processInfo.SetVideoDecoderName(m_name, videoDec2 || m_pHardware != nullptr);
+ #else
+   m_processInfo.SetVideoDecoderName(m_name, m_pHardware ? true : false);
+@@ -764,9 +818,10 @@
+   else if (ret)
+   {
+ #if defined(TARGET_PS4)
+-    if (m_pCodecContext->codec && std::strcmp(m_pCodecContext->codec->name, "hevc_videodec2") == 0)
+-    {
+-      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 send error {}, reopening in software", ret);
++    if (IsPS4Decoder(m_pCodecContext->codec))
++    {
++      CLog::Log(LOGWARNING, "PS4 {} send error {}, reopening in software",
++                m_pCodecContext->codec->name, ret);
+       m_decoderState = STATE_HW_FAILED;
+     }
+ #endif
+@@ -860,6 +915,10 @@
+     av_packet_free(&avpkt);
+   }
+ 
++#if defined(TARGET_PS4)
++  if (m_decoderState == STATE_HW_FAILED && IsPS4Decoder(m_pCodecContext->codec))
++    return VC_REOPEN;
++#endif
+   int ret = avcodec_receive_frame(m_pCodecContext, m_pDecodedFrame);
+ #if defined(TARGET_PS4)
+   if (PS4VideoTrace())
+@@ -870,17 +929,19 @@
+ #endif
+ 
+ #if defined(TARGET_PS4)
+-  if (m_pCodecContext->codec && std::strcmp(m_pCodecContext->codec->name, "hevc_videodec2") == 0)
++  if (IsPS4Decoder(m_pCodecContext->codec))
+   {
+     if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_EOF)
+     {
+-      CLog::Log(LOGWARNING, "PS4 HEVC Videodec2 receive error {}, reopening in software", ret);
++      CLog::Log(LOGWARNING, "PS4 {} receive error {}, reopening in software",
++                m_pCodecContext->codec->name, ret);
+       m_decoderState = STATE_HW_FAILED;
+     }
+     else if (!ret && m_decoderState == STATE_HW_SINGLE)
+     {
+-      CLog::Log(LOGINFO, "PS4 HEVC Videodec2 first frame {}x{} fmt={}", m_pDecodedFrame->width,
+-                m_pDecodedFrame->height, static_cast<int>(m_pDecodedFrame->format));
++      CLog::Log(LOGINFO, "PS4 {} Videodec2 first frame {}x{} fmt={} inputDepth={}",
++                m_hints.codec == AV_CODEC_ID_HEVC ? "HEVC" : "H264", m_pDecodedFrame->width,
++                m_pDecodedFrame->height, static_cast<int>(m_pDecodedFrame->format), m_hints.bitdepth);
+       m_decoderState = STATE_HW_ACTIVE;
+     }
+     // Videodec2 only emits a picture once it has valid references.
+@@ -1048,11 +1109,23 @@
+   else
+   {
+     SetFilters();
++#if defined(TARGET_PS4)
++    const bool oversized = NeedsPS4Scale(m_pDecodedFrame->width, m_pDecodedFrame->height);
++    if (oversized)
++    {
++      if (!m_filters_next.empty())
++        m_filters_next += ",";
++      // Let FFmpeg preserve display aspect and timestamps before the
++      // renderer creates any source-sized planes or the packed RGBA FBO.
++      m_filters_next += "scale=1920:1080:force_original_aspect_ratio=decrease:"
++                        "force_divisible_by=2:flags=fast_bilinear,format=yuv420p";
++    }
++#endif
+ 
+     bool need_scale = std::ranges::find(m_formats, m_pCodecContext->pix_fmt) == m_formats.end();
+ 
+     bool need_reopen = false;
+-    if (m_filters != m_filters_next)
++    if (m_filters != m_filters_next || (!m_filters_next.empty() && !m_pFilterGraph))
+       need_reopen = true;
+ 
+     if (!m_filters_next.empty() && m_filterEof)
+@@ -1072,12 +1145,32 @@
+       m_filters = m_filters_next;
+ 
+       if (FilterOpen(m_filters, need_scale) < 0)
++      {
+         FilterClose();
++#if defined(TARGET_PS4)
++        if (oversized)
++        {
++          CLog::Log(LOGERROR, "PS4 unable to scale {}x{} for the renderer",
++                    m_pDecodedFrame->width, m_pDecodedFrame->height);
++          return VC_FATAL;
++        }
++#endif
++      }
++#if defined(TARGET_PS4)
++      else if (oversized && m_pFilterOut)
++        CLog::Log(LOGINFO, "PS4 scale before upload {}x{} -> {}x{}", m_pDecodedFrame->width,
++                  m_pDecodedFrame->height, av_buffersink_get_w(m_pFilterOut),
++                  av_buffersink_get_h(m_pFilterOut));
++#endif
+     }
+ 
+     if (m_pFilterGraph && !m_filterEof)
+     {
+       CDVDVideoCodec::VCReturn ret = FilterProcess(m_pDecodedFrame);
++#if defined(TARGET_PS4)
++      if (oversized && ret == VC_ERROR)
++        return VC_FATAL;
++#endif
+       if (ret != VC_PICTURE)
+         return VC_NONE;
+     }
+@@ -1098,6 +1191,14 @@
+ 
+ bool CDVDVideoCodecFFmpeg::SetPictureParams(VideoPicture* pVideoPicture)
+ {
++#if defined(TARGET_PS4)
++  if (NeedsPS4Scale(m_pFrame->width, m_pFrame->height))
++  {
++    CLog::Log(LOGERROR, "PS4 refusing oversized renderer frame {}x{}", m_pFrame->width,
++              m_pFrame->height);
++    return false;
++  }
++#endif
+   if (!GetPictureCommon(pVideoPicture))
+     return false;
+ 
+@@ -1248,6 +1349,10 @@
+   // place libavcodec assigns it. Fall back to the frame, which is the picture actually handed to
+   // the renderer, but never to a hardware surface, which describes no layout.
+   pVideoPicture->pixelFormat = m_pCodecContext->sw_pix_fmt;
++#if defined(TARGET_PS4)
++  if (m_pFilterGraph)
++    pVideoPicture->pixelFormat = static_cast<AVPixelFormat>(m_pFrame->format);
++#endif
+   if (pVideoPicture->pixelFormat == AV_PIX_FMT_NONE)
+   {
+     const auto frameFormat = static_cast<AVPixelFormat>(m_pFrame->format);
+@@ -1488,6 +1593,10 @@
+     return -1;
+   }
+ 
++#if defined(TARGET_PS4)
++  if (NeedsPS4Scale(m_pCodecContext->width, m_pCodecContext->height))
++    m_pFilterGraph->nb_threads = 2;
++#endif
+   const AVFilter* srcFilter = avfilter_get_by_name("buffer");
+   const AVFilter* outFilter = avfilter_get_by_name("buffersink"); // should be last filter in the graph for now
+ 
+@@ -1517,10 +1626,10 @@
+     return result;
+   }
+ 
+-  if ((result = avfilter_init_str(m_pFilterOut, nullptr) < 0))
++  if ((result = avfilter_init_str(m_pFilterOut, nullptr)) < 0)
+   {
+     CLog::Log(LOGERROR, "CDVDVideoCodecFFmpeg::FilterOpen - avfilter_init_str: out");
+-    avfilter_free(m_pFilterOut);
++    // The filter belongs to the graph released by FilterClose().
+     return result;
+   }
+ 
+@@ -1535,6 +1644,13 @@
+   {
+     AVFilterInOut* outputs = avfilter_inout_alloc();
+     AVFilterInOut* inputs  = avfilter_inout_alloc();
++
++    if (!inputs || !outputs)
++    {
++      avfilter_inout_free(&outputs);
++      avfilter_inout_free(&inputs);
++      return AVERROR(ENOMEM);
++    }
+ 
+     outputs->name = av_strdup("in");
+     outputs->filter_ctx = m_pFilterIn;
+@@ -1546,7 +1662,10 @@
+     inputs->pad_idx = 0;
+     inputs->next = nullptr;
+ 
+-    result = avfilter_graph_parse_ptr(m_pFilterGraph, m_filters.c_str(), &inputs, &outputs, NULL);
++    if (!inputs->name || !outputs->name)
++      result = AVERROR(ENOMEM);
++    else
++      result = avfilter_graph_parse_ptr(m_pFilterGraph, m_filters.c_str(), &inputs, &outputs, NULL);
+     avfilter_inout_free(&outputs);
+     avfilter_inout_free(&inputs);
+ 

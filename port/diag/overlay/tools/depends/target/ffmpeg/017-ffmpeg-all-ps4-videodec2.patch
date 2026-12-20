@@ -1,13 +1,10 @@
 From: Kodi PS4 port
-Subject: [PATCH] libavcodec: PS4 Videodec2 AVC and optional HEVC Main
+Subject: [PATCH] libavcodec: PS4 Videodec2 AVC, HEVC Main and Main10
 
-Port of the wiliwili/Moonlight-ps4 Videodec2 decoder to FFmpeg 9.0.2.
-Adds h264_videodec2 (NV12 output), the Orbis module loader and direct-memory
-helpers, and the configure/Makefile registration.  The decoder is selected
-by Kodi only when /data/kodi/videodec2 exists.
-HEVC has its own opt-in /data/kodi/videodec2-hevc. ABI reference:
+Adapted from the wiliwili/Moonlight-ps4 H.264 decoder for FFmpeg 9.0.2.
+HEVC configuration and right-aligned 10-bit surface reference:
 https://github.com/dartheniak/jaja-video-player/blob/ce54be70281c858d0d16440271158486bb53e858/src/player.h
-The Main10 and UHD paths are deliberately not advertised.
+Both decoders output NV12 for the console renderer.
 ---
 --- a/configure
 +++ b/configure
@@ -85,9 +82,9 @@ The Main10 and UHD paths are deliberately not advertised.
  extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1220 @@
+@@ -0,0 +1,1210 @@
 +/*
-+ * PS4 Videodec2 H.264 hardware decoder.
++ * PS4 Videodec2 H.264 and HEVC hardware decoders.
 + *
 + * Hands whole access units to libSceVideodec2 and receives decoded NV12
 + * frames.  The decode flow follows the implementation validated on console
@@ -202,6 +199,53 @@ The Main10 and UHD paths are deliberately not advertised.
 +}
 +#endif
 +
++/* BEGIN PS4 surface helpers */
++#include <stdint.h>
++#include <stddef.h>
++#if defined(__SSE2__)
++#include <emmintrin.h>
++#endif
++
++static int vd2_valid_surface(int width, int height, int pitch, int bits,
++                             size_t stride, size_t reported)
++{
++    if (width <= 0 || height <= 0 || width > 4096 || height > 2176 ||
++        ((width | height) & 1) || (bits != 8 && bits != 10))
++        return 0;
++    const int bytes = bits == 10 ? 2 : 1;
++    if (pitch < width * bytes || pitch > 8192 || pitch % bytes)
++        return 0;
++    const size_t need = (size_t)pitch * height * 3 / 2;
++    return need <= stride && reported <= stride && (!reported || reported >= need);
++}
++
++/* Main10 uses little-endian, low-aligned samples in both Y and UV.
++ * Reduce to the renderer's 8-bit NV12 while copying, without an extra
++ * full-resolution intermediate. Keep limited range black at 16. */
++static void vd2_copy10(uint8_t *dst, int dst_pitch, const uint8_t *src,
++                       int pitch, int width, int height)
++{
++    for (int y = 0; y < height; ++y) {
++        const uint8_t *row = src + (size_t)y * pitch;
++        uint8_t *out = dst + (size_t)y * dst_pitch;
++        int x = 0;
++#if defined(__SSE2__)
++        for (; x + 16 <= width; x += 16) {
++            __m128i a = _mm_loadu_si128((const __m128i *)(row + 2 * x));
++            __m128i b = _mm_loadu_si128((const __m128i *)(row + 2 * x + 16));
++            a = _mm_srli_epi16(a, 2);
++            b = _mm_srli_epi16(b, 2);
++            _mm_storeu_si128((__m128i *)(out + x), _mm_packus_epi16(a, b));
++        }
++#endif
++        for (; x < width; ++x) {
++            unsigned sample = row[2 * x] | (unsigned)row[2 * x + 1] << 8;
++            out[x] = sample > 1023 ? 255 : (uint8_t)(sample >> 2);
++        }
++    }
++}
++/* END PS4 surface helpers */
++
 +static void copy_video_rows(uint8_t *dst, int dst_pitch, const uint8_t *src,
 +                            int src_pitch, int w, int rows, int wc)
 +{
@@ -229,9 +273,6 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +/* AU size preallocated per rotated slot. Grows on demand. */
 +#define VD2_AU_INITIAL_SIZE (1024 * 1024)
-+
-+/* Consecutive isErrorFrame results before the decoder is reset. */
-+#define VD2_ERR_RESET_THRESHOLD 30
 +
 +typedef struct Videodec2DecodeContext {
 +    AVClass *av_class;
@@ -265,15 +306,13 @@ The Main10 and UHD paths are deliberately not advertised.
 +    int     sps_patched;
 +    int     sps_logged;
 +
-+    int err_streak;
 +    int logged_sample;
 +    int logged_au;
-+    int logged_decode_err;
-+    int logged_no_picture;
 +    int key_pending;
-+    unsigned hevc_pending;
-+    unsigned hevc_in_use;
-+    unsigned hevc_drained;
++    int surface_bits;
++    unsigned pending;
++    unsigned in_use;
++    unsigned drained;
 +
 +    /* Options. */
 +    int pipeline_depth;
@@ -701,13 +740,13 @@ The Main10 and UHD paths are deliberately not advertised.
 +    const int hevc = avctx->codec_id == AV_CODEC_ID_HEVC;
 +    if (!hevc && avctx->codec_id != AV_CODEC_ID_H264)
 +        return AVERROR(EINVAL);
-+    if (hevc) {
-+        if (avctx->coded_width > 1920 || avctx->coded_height > 1088 ||
-+            (avctx->coded_width & 1) || (avctx->coded_height & 1) ||
-+            avctx->bits_per_raw_sample != 8)
-+            return AVERROR(EINVAL);
++    if ((avctx->coded_width & 1) || (avctx->coded_height & 1) ||
++        avctx->coded_width > (hevc ? 4096 : 1920) ||
++        avctx->coded_height > (hevc ? 2160 : 1088) ||
++        (s->surface_bits != 8 && !(hevc && s->surface_bits == 10)))
++        return AVERROR(EINVAL);
++    if (hevc)
 +        s->pipeline_depth = 1;
-+    }
 +
 +    avctx->pix_fmt = AV_PIX_FMT_NV12;
 +    avctx->hwaccel = NULL;
@@ -750,10 +789,14 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +    if (hevc) {
 +        dc.codecType = 974921;
-+        dc.profile = 1;    /* HEVC Main */
-+        dc.maxLevel = 123; /* 4.1 */
++        dc.profile = s->surface_bits == 10 ? 2 : 1;
++        dc.maxLevel = s->width > 1920 || s->height > 1088 || avctx->level > 123
++                          ? 153 : 123; /* HEVC level 5.1 or 4.1 */
 +        dc.maxDpbFrameCount = 8;
 +        dc.cpuThreadPriority = -1;
++    } else {
++        /* Do not discard references from broadcast AVC streams. */
++        dc.maxDpbFrameCount = 16;
 +    }
 +
 +    memset(&dm, 0, sizeof(dm));
@@ -761,17 +804,21 @@ The Main10 and UHD paths are deliberately not advertised.
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: QueryDecoderMemoryInfo start thisSize=%zu\n", sizeof(dm));
 +    ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
-+    if (hevc && ret != 0) {
++    if (ret != 0) {
 +        dc.resourceType = 2;
 +        memset(&dm, 0, sizeof(dm));
 +        dm.thisSize = sizeof(dm);
 +        ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
 +    }
-+    if (hevc && (ret || !dm.maxFrameBufferSize || dm.maxFrameBufferSize > (16u << 20) ||
-+                 dm.cpuMemorySize > (256u << 20) || dm.cpuGpuMemorySize > (256u << 20) ||
-+                 dm.gpuMemorySize > (256u << 20) ||
-+                 (dm.frameBufferAlignment & (dm.frameBufferAlignment - 1)))) {
-+        av_log(avctx, AV_LOG_ERROR, "videodec2: HEVC query refused rc=0x%08x.\n", (unsigned)ret);
++    /* Query each stream on the running firmware. The module may be
++     * present even when this particular profile or resolution is not. */
++    if (ret || !dm.maxFrameBufferSize || dm.maxFrameBufferSize > (32u << 20) ||
++        dm.cpuMemorySize > (256u << 20) || dm.cpuGpuMemorySize > (256u << 20) ||
++        dm.gpuMemorySize > (256u << 20) ||
++        (dm.frameBufferAlignment & (dm.frameBufferAlignment - 1))) {
++        av_log(avctx, AV_LOG_ERROR,
++               "videodec2: query refused codec=%u profile=%u level=%u %dx%d rc=0x%08x.\n",
++               dc.codecType, dc.profile, dc.maxLevel, s->width, s->height, (unsigned)ret);
 +        ret = AVERROR_EXTERNAL;
 +        goto fail;
 +    }
@@ -781,13 +828,6 @@ The Main10 and UHD paths are deliberately not advertised.
 +           (unsigned long long)dm.gpuMemorySize,
 +           (unsigned long long)dm.cpuGpuMemorySize,
 +           (unsigned long long)dm.maxFrameBufferSize);
-+    if (ret < 0) {
-+        av_log(avctx, AV_LOG_ERROR,
-+               "videodec2: QueryDecoderMemoryInfo failed (0x%08x).\n",
-+               (unsigned)ret);
-+        goto fail;
-+    }
-+
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: mem cpu=%"PRIu64" gpu=%"PRIu64" cpuGpu=%"PRIu64
 +           " fb=%"PRIu64" align=%u (%dx%d depth=%d prio=%d).\n",
@@ -836,13 +876,13 @@ The Main10 and UHD paths are deliberately not advertised.
 +        }
 +        stride = FFALIGN((size_t)dm.maxFrameBufferSize, align);
 +
-+        count = s->pipeline_depth + VD2_FB_SLACK;
-+        if (count > ORBIS_VIDEODEC2_MAX_PIPELINE_DEPTH + VD2_FB_SLACK)
-+            count = ORBIS_VIDEODEC2_MAX_PIPELINE_DEPTH + VD2_FB_SLACK;
-+
-+        /* Keep all DPB surfaces until the corresponding output is copied. */
-+        if (hevc)
-+            count = 12;
++        /* Leave enough distinct surfaces for the DPB and a new submission.
++         * All slot indexes must fit the 32-bit ownership mask. */
++        count = dc.maxDpbFrameCount + s->pipeline_depth + VD2_FB_SLACK;
++        if (count < 1 || count > 32) {
++            ret = AVERROR_INVALIDDATA;
++            goto fail;
++        }
 +        if (stride > SIZE_MAX / (size_t)count) {
 +            ret = AVERROR(ENOMEM);
 +            goto fail;
@@ -877,23 +917,14 @@ The Main10 and UHD paths are deliberately not advertised.
 +           "videodec2: CreateDecoder start depth=%u dpb=%d thisSize=%zu\n",
 +           dc.decodePipelineDepth, dc.maxDpbFrameCount, sizeof(dc));
 +    ret = s->api.CreateDecoder(&dc, &dm, &s->dec);
-+    if (hevc && (ret || !s->dec)) {
-+        av_log(avctx, AV_LOG_ERROR, "videodec2: HEVC create failed 0x%08x.\n", (unsigned)ret);
++    if (ret || !s->dec) {
++        av_log(avctx, AV_LOG_ERROR, "videodec2: create failed 0x%08x.\n", (unsigned)ret);
 +        ret = AVERROR_EXTERNAL;
 +        goto fail;
 +    }
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: CreateDecoder rc=0x%08x dec=%p\n",
 +           (unsigned)ret, s->dec);
-+    if (ret >= 0)
-+        av_log(avctx, AV_LOG_INFO, "videodec2: CreateDecoder OK\n");
-+    if (ret < 0) {
-+        av_log(avctx, AV_LOG_ERROR, "videodec2: CreateDecoder failed (0x%08x).\n",
-+               (unsigned)ret);
-+        ret = AVERROR_EXTERNAL;
-+        goto fail;
-+    }
-+
 +    return 0;
 +
 +fail:
@@ -964,7 +995,7 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +    *got_frame = 0;
 +
-+    if (drain && (!hevc || s->hevc_drained))
++    if (drain && s->drained)
 +        return 0;
 +
 +    if (!s->dec)
@@ -975,14 +1006,14 @@ The Main10 and UHD paths are deliberately not advertised.
 +        return AVERROR_EXTERNAL;
 +    }
 +
-+    if (hevc) {
++    {
 +        for (int i = 0; i < s->fb_count; ++i) {
-+            if (!(s->hevc_in_use & (1u << i))) {
++            if (!(s->in_use & (1u << i))) {
 +                slot = i;
 +                break;
 +            }
 +        }
-+        if (slot < 0 || (!drain && ++s->hevc_pending > 32))
++        if (slot < 0 || (!drain && ++s->pending > 32))
 +            return AVERROR_EXTERNAL;
 +        s->fb_next = slot;
 +        if (drain)
@@ -1047,59 +1078,26 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +    ret = drain ? s->api.Flush(s->dec, &fb, &out)
 +                : s->api.Decode(s->dec, &in, &fb, &out);
-+    if (hevc) {
-+        if (drain && (ret != 0 || !out.isValid)) {
-+            s->hevc_drained = 1;
-+            return 0;
-+        }
-+        if (ret != 0 || out.isErrorFrame)
-+            return AVERROR_EXTERNAL;
-+        if (fb.isAccepted)
-+            s->hevc_in_use |= 1u << slot;
-+        if (!out.isValid)
-+            return pkt->size;
-+        if (!out.frameBuffer)
-+            return AVERROR_INVALIDDATA;
-+        s->hevc_pending = 0;
-+    }
-+    /* The wrapper maps VdecCore NO_PICTURE (0x80c00010) to
-+     * 0x811d0303 (INVALID_SEQUENCE).  It means "no output picture yet",
-+     * not a broken stream: keep the DPB and feed the next AU. */
-+    if ((unsigned)ret == 0x811d0303u) {
-+        if (!s->logged_no_picture) {
-+            av_log(avctx, AV_LOG_ERROR,
-+                   "videodec2: no picture yet (0x811d0303); continuing.\n");
-+            s->logged_no_picture = 1;
-+        }
-+        s->err_streak = 0;
++    if (drain && (ret != 0 || !out.isValid)) {
++        s->drained = 1;
 +        return 0;
 +    }
-+    if (ret < 0) {
-+        if (!s->logged_decode_err) {
-+            av_log(avctx, AV_LOG_ERROR, "videodec2: Decode failed (0x%08x).\n",
-+                   (unsigned)ret);
-+            s->logged_decode_err = 1;
-+        }
-+        /* A hard Decode() failure leaves the DPB unusable. */
-+        if (s->api.Reset)
-+            s->api.Reset(s->dec);
-+        s->err_streak = 0;
-+        return 0;
++    /* Some AVC streams need more AUs before the DPB can output a picture.
++     * The pending limit above bounds this wait and triggers Kodi's replay. */
++    if (!hevc && (unsigned)ret == 0x811d0303u)
++        return pkt->size;
++    if (ret != 0 || out.isErrorFrame) {
++        av_log(avctx, AV_LOG_ERROR, "videodec2: decode rc=0x%08x errorFrame=%d.\n",
++               (unsigned)ret, (int)out.isErrorFrame);
++        return AVERROR_EXTERNAL;
 +    }
-+    s->logged_decode_err = 0;
-+
-+    if (!out.isValid || !out.frameBuffer) {
-+        if (out.isErrorFrame && ++s->err_streak >= VD2_ERR_RESET_THRESHOLD) {
-+            av_log(avctx, AV_LOG_WARNING,
-+                   "videodec2: %d error frames in a row; resetting.\n",
-+                   s->err_streak);
-+            if (s->api.Reset)
-+                s->api.Reset(s->dec);
-+            s->err_streak = 0;
-+        }
-+        return 0;
-+    }
-+    s->err_streak = 0;
++    if (fb.isAccepted)
++        s->in_use |= 1u << slot;
++    if (!out.isValid)
++        return pkt->size;
++    if (!out.frameBuffer)
++        return AVERROR_INVALIDDATA;
++    s->pending = 0;
 +
 +#if defined(__ORBIS__)
 +    /* The Vdec writes the NV12 frame through the GPU; make those writes
@@ -1119,15 +1117,17 @@ The Main10 and UHD paths are deliberately not advertised.
 +    w     = out.frameWidth  ? (int)out.frameWidth  : s->width;
 +    h     = out.frameHeight ? (int)out.frameHeight : s->height;
 +
-+    if (hevc) {
++    {
 +        const uintptr_t offset = (uintptr_t)out.frameBuffer - (uintptr_t)s->fb_mem.ptr;
 +        if (offset >= s->fb_mem.size || offset % s->fb_stride ||
 +            offset / s->fb_stride >= (uintptr_t)s->fb_count ||
-+            w <= 0 || w > 1920 || h <= 0 || h > 1088 || (w & 1) || (h & 1) ||
-+            pitch < w || pitch > 4096 ||
-+            (size_t)pitch * h * 3 / 2 > s->fb_stride || out.frameBufferSize > s->fb_stride)
++            !vd2_valid_surface(w, h, pitch, s->surface_bits, s->fb_stride, out.frameBufferSize) ||
++            w < s->width || h < s->height) {
++            av_log(avctx, AV_LOG_ERROR, "videodec2: invalid %dx%d pitch=%d bits=%d.\n",
++                   w, h, pitch, s->surface_bits);
 +            return AVERROR_INVALIDDATA;
-+        s->hevc_in_use &= ~(1u << (offset / s->fb_stride));
++        }
++        s->in_use &= ~(1u << (offset / s->fb_stride));
 +    }
 +
 +    /* Crop the macroblock padding (1080 -> 1088) for presentation.  The
@@ -1135,14 +1135,6 @@ The Main10 and UHD paths are deliberately not advertised.
 +    disp_w = avctx->width > 0 ? FFMIN(w, avctx->width) : (s->width > 0 && w > s->width ? s->width : w);
 +    disp_h = avctx->height > 0 ? FFMIN(h, avctx->height) : (s->height > 0 && h > s->height ? s->height : h);
 +
-+    if (pitch <= 0 || w <= 0 || h <= 0) {
-+        av_log(avctx, AV_LOG_ERROR,
-+               "videodec2: bogus output geometry %dx%d pitch=%d.\n",
-+               w, h, pitch);
-+        return 0;
-+    }
-+    if (disp_w > pitch)
-+        disp_w = pitch;
 +
 +#if defined(__ORBIS__)
 +    if (s->fb_mem.type != ORBIS_VIDEODEC2_DMEM_TYPE_GARLIC) {
@@ -1166,16 +1158,16 @@ The Main10 and UHD paths are deliberately not advertised.
 +        int copy_h = FFMIN(disp_h, frame->height);
 +        const int wc = s->fb_mem.type == ORBIS_VIDEODEC2_DMEM_TYPE_GARLIC;
 +
-+        copy_video_rows(frame->data[0], frame->linesize[0], frame_base, pitch,
-+                        copy_w, copy_h, wc);
-+
-+        {
-+            const uint8_t *uv = frame_base + (size_t)pitch * h;
-+            int uv_w = FFMIN(disp_w, frame->linesize[1]);
-+            int uv_h = FFMIN((disp_h + 1) / 2, (frame->height + 1) / 2);
-+
-+            copy_video_rows(frame->data[1], frame->linesize[1], uv, pitch,
-+                            uv_w, uv_h, wc);
++        const uint8_t *uv = frame_base + (size_t)pitch * h;
++        int uv_w = FFMIN(disp_w, frame->linesize[1]);
++        int uv_h = FFMIN((disp_h + 1) / 2, (frame->height + 1) / 2);
++        if (s->surface_bits == 10) {
++            vd2_copy10(frame->data[0], frame->linesize[0], frame_base, pitch, copy_w, copy_h);
++            vd2_copy10(frame->data[1], frame->linesize[1], uv, pitch, uv_w, uv_h);
++        } else {
++            copy_video_rows(frame->data[0], frame->linesize[0], frame_base, pitch,
++                            copy_w, copy_h, wc);
++            copy_video_rows(frame->data[1], frame->linesize[1], uv, pitch, uv_w, uv_h, wc);
 +        }
 +    }
 +
@@ -1188,10 +1180,6 @@ The Main10 and UHD paths are deliberately not advertised.
 +        frame->pts = (int64_t)info[2];
 +        frame->pkt_dts = (int64_t)info[3];
 +    } else {
-+        const uintptr_t slot_base = (uintptr_t)fb.frameBuffer;
-+        const uintptr_t frame_off = (uintptr_t)out.frameBuffer - slot_base;
-+        const uintptr_t info_off = frame_off + (uintptr_t)out.frameBufferSize;
-+        const uint8_t *info = frame_base + (size_t)out.frameBufferSize;
 +        int64_t out_pts = pkt->pts;
 +        int64_t out_dts = pkt->dts;
 +
@@ -1200,13 +1188,11 @@ The Main10 and UHD paths are deliberately not advertised.
 +         * the picture it just returned.  Validate every bound before
 +         * touching it: this is the only place the decoder can report the
 +         * display-order timestamp when B-frames reorder the output. */
-+        if (out.frameBufferSize > 0 && (uintptr_t)out.frameBuffer >= slot_base &&
-+            frame_off <= fb.frameBufferSize &&
-+            out.frameBufferSize <= fb.frameBufferSize - frame_off &&
-+            sizeof(OrbisVideodec2AvcPictureInfo) <=
-+                fb.frameBufferSize - info_off) {
-+            const OrbisVideodec2AvcPictureInfo *pic =
-+                (const OrbisVideodec2AvcPictureInfo *)(const void *)info;
++        if (out.frameBufferSize > 0 &&
++            sizeof(OrbisVideodec2AvcPictureInfo) <= s->fb_stride - out.frameBufferSize) {
++            OrbisVideodec2AvcPictureInfo value;
++            const OrbisVideodec2AvcPictureInfo *pic = &value;
++            memcpy(&value, frame_base + out.frameBufferSize, sizeof(value));
 +            if (pic->thisSize >= sizeof(*pic) && pic->isValid) {
 +                if (pic->ptsData != UINT64_MAX &&
 +                    (int64_t)pic->ptsData != AV_NOPTS_VALUE)
@@ -1243,16 +1229,17 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +    if (s->dec && s->api.Reset)
 +        s->api.Reset(s->dec);
-+    s->hevc_pending = s->hevc_in_use = s->hevc_drained = 0;
++    s->pending = s->in_use = s->drained = 0;
 +    s->fb_next    = 0;
 +    s->au_next    = 0;
-+    s->err_streak = 0;
 +    s->key_pending = 0;
 +}
 +
 +#define OFFSET(x) offsetof(Videodec2DecodeContext, x)
 +#define VD2VD AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_DECODING_PARAM
 +static const AVOption videodec2_options[] = {
++    { "surface_bits", "Decoder output sample depth", OFFSET(surface_bits),
++      AV_OPT_TYPE_INT, { .i64 = 8 }, 8, 10, VD2VD },
 +    { "pipeline_depth", "Videodec2 decode pipeline depth (1-4)", OFFSET(pipeline_depth),
 +      AV_OPT_TYPE_INT, { .i64 = 2 }, 1, ORBIS_VIDEODEC2_MAX_PIPELINE_DEPTH, VD2VD },
 +    { "thread_prio", "Vdec CPU worker thread priority", OFFSET(thread_prio),
@@ -1290,7 +1277,7 @@ The Main10 and UHD paths are deliberately not advertised.
 +
 +const FFCodec ff_hevc_videodec2_decoder = {
 +    .p.name         = "hevc_videodec2",
-+    CODEC_LONG_NAME("HEVC Main 8-bit (PS4 Videodec2)"),
++    CODEC_LONG_NAME("HEVC Main / Main10 (PS4 Videodec2)"),
 +    .p.type         = AVMEDIA_TYPE_VIDEO,
 +    .p.id           = AV_CODEC_ID_HEVC,
 +    .priv_data_size = sizeof(Videodec2DecodeContext),
