@@ -276,7 +276,9 @@ ensure_kodi
 if [[ "$DO_ALL" == "1" && "$DO_CHECK" != "1" ]]; then
   log "applying port series $PORT_DIR"
   "$ROOT_DIR/scripts/kodi-port.sh" apply
-  python3 "$ROOT_DIR/scripts/check-ffmpeg-patches.py" --kodi-dir "$KODI_SRC_DIR"
+  export PS4_TARBALL_DIR="${PS4_TARBALL_DIR:-$HOME/kodi-build-deps/source-archives}"
+  python3 "$ROOT_DIR/scripts/check-ffmpeg-patches.py" --kodi-dir "$KODI_SRC_DIR" \
+    --archive-dir "$PS4_TARBALL_DIR"
 fi
 
 if [[ "$DO_ALL" == "1" ]]; then

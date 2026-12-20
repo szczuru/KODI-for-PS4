@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import http.client
 from pathlib import Path
 import re
 import subprocess
@@ -41,10 +42,33 @@ def validate_hunk_lengths(filename, patch):
             actual[1] += line.startswith((" ", "+"))
 
 
+def fetch_archive(archive, name, digest):
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    for base in ("https://ffmpeg.org/releases", "https://mirrors.kodi.tv/build-deps/sources"):
+        try:
+            with urllib.request.urlopen(f"{base}/{name}.tar.xz", timeout=35) as response:
+                data = response.read()
+        except (OSError, http.client.HTTPException) as exc:
+            print(f"FFmpeg download failed from {base}: {exc}", flush=True)
+            continue
+        if hashlib.sha512(data).hexdigest() != digest:
+            print(f"FFmpeg source checksum mismatch from {base}", flush=True)
+            continue
+        with tempfile.TemporaryDirectory(dir=archive.parent) as tmp:
+            verified = Path(tmp) / archive.name
+            verified.write_bytes(data)
+            verified.replace(archive)
+        print(f"Verified FFmpeg source from {base}", flush=True)
+        return
+    raise SystemExit("Failed to obtain the pinned FFmpeg archive")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kodi-dir", type=Path, required=True)
-    parser.add_argument("--archive", type=Path)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--archive", type=Path)
+    inputs.add_argument("--archive-dir", type=Path)
     parser.add_argument("--patch", default="patch")
     args = parser.parse_args()
     depends = args.kodi_dir / "tools/depends/target/ffmpeg"
@@ -52,14 +76,14 @@ def main():
     name = f"{version['LIBNAME']}-{version['VERSION']}"
     build = Path(__file__).resolve().parent.parent / "build"
     build.mkdir(exist_ok=True)
-    archive = args.archive or build / f"{name}.tar.xz"
-    if not archive.exists():
-        with urllib.request.urlopen(
-            f"https://mirrors.kodi.tv/build-deps/sources/{name}.tar.xz", timeout=60
-        ) as response:
-            archive.write_bytes(response.read())
-    if hashlib.sha512(archive.read_bytes()).hexdigest() != version["SHA512"]:
-        raise SystemExit(f"FFmpeg source checksum mismatch: {archive}")
+    archive = args.archive or (args.archive_dir or build) / f"{name}.tar.xz"
+    if not archive.is_file():
+        fetch_archive(archive, name, version["SHA512"])
+    elif hashlib.sha512(archive.read_bytes()).hexdigest() != version["SHA512"]:
+        if args.archive or not args.archive_dir:
+            raise SystemExit(f"FFmpeg source checksum mismatch: {archive}")
+        print(f"Ignoring invalid cached archive: {archive}", flush=True)
+        fetch_archive(archive, name, version["SHA512"])
 
     # Both branches of DISABLE_FFMPEG_SOURCE_PLUGINS mention patch 002.
     names = dict.fromkeys(re.findall(
