@@ -27,7 +27,8 @@ already expose the disc filesystem; this does not mount or decrypt discs.
 A PS4 Slim on firmware 9.00 returned Videodec2 frames for AVC 1080p,
 HEVC Main10 1080p and HEVC Main 8-bit at 720p and 2160p. The 2160p60
 stream stuttered and the 2160p Main10 sample fell back to software.
-The new UHD readback and smaller Main10 DPB retry need console testing. For known compatible profiles the port asks the firmware to
+The Slim measured 264 ms per UHD frame from write-combined memory.
+The cached UHD path and Main10 allocation changes still need console testing. For known compatible profiles the port asks the firmware to
 create a decoder per stream. The selection log records an attempt.
 Look for `Videodec2 first frame` to confirm output and check for a later
 `hardware-fallback`. Unsupported inputs and failed probes use FFmpeg.
@@ -35,9 +36,14 @@ Look for `Videodec2 first frame` to confirm output and check for a later
 - H.264 Baseline, Main and High 8-bit up to 1920x1088.
 - HEVC Main 8-bit and Main10 10-bit up to 4096x2160. The video surface
   is converted to 8-bit NV12. This does not enable HDR or UHD display output.
-- For 3840x2160 Main 8-bit, reduce the picture to 1080p during readback.
-  Create `/data/kodi/videodec2-full-uhd` to compare with full-size readback.
-  Look for `videodec2: timing` in kodi.log every 60 frames.
+- Use half-size readback for 3840-wide HEVC Main and Main10 surfaces
+  1440 to 2160 lines high and divisible by four. Profile 8 Dolby Vision
+  streams with a standalone HDR10 or HLG layer can use this HEVC path.
+  Dolby Vision processing and HDR output remain unavailable.
+- Use `/data/kodi/videodec2-full-uhd` to compare with full-size readback.
+  For 3840-wide Main above 30 fps, `/data/kodi/videodec2-serial` disables
+  two-frame pipelining. Look for `videodec2: memory` on opening a decoder
+  and `videodec2: timing` every 24 frames. Cached readback reports `wc=0`.
 - Larger frames exceeding the shim's 4096-pixel texture limit are
   decoded in software and scaled to fit 1920x1080 before texture upload.
   Late HEVC playback can skip non-reference pictures before FPS calibration.
@@ -46,6 +52,10 @@ Look for `Videodec2 first frame` to confirm output and check for a later
   `/data/kodi/videodec2-off`, or use `videodec2-h264-off` or
   `videodec2-hevc-off` in the same folder for one codec. Reopen the
   video after changing a file. Remove the file to restore automatic selection.
+
+The PS4 sink asks ActiveAE for stereo float PCM at 48 kHz. A drained
+MAIN port is reused between streams and closed at audio engine disposal.
+Failed ports are discarded. Check for `reusing MAIN port` in kodi.log.
 
 ### Upstream status
 

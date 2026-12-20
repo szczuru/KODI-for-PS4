@@ -17,6 +17,39 @@ tests = r"""
 int main(void)
 {
     const size_t uhd = 3840 * 2160 * 3;
+    const uint64_t mib = 1u << 20;
+    assert(vd2_memory_fits(8*mib, 300*mib, 64*mib, 36*mib, 65536, 11));
+    assert(!vd2_memory_fits(UINT64_MAX, 0, 0, uhd, 0, 11));
+    assert(!vd2_memory_fits(0, 0, 0, 0, 0, 11));
+    assert(!vd2_memory_fits(0, 0, 0, uhd, 0, 33));
+    assert(!vd2_memory_fits(0, 0, 0, uhd, 32767, 11));
+    assert(!vd2_memory_fits(0, 0, 0, 65*mib, 0, 11));
+    assert(!vd2_memory_fits(512*mib, 512*mib, 0, uhd, 0, 11));
+    assert(vd2_memory_fits(512*mib, 512*mib, 0, uhd, 0, 9));
+    assert(!vd2_memory_fits(512*mib, 512*mib, 0, uhd, 16*mib, 9));
+    uint8_t src10[8 * 96 + 1], out10[4 * 32 + 1];
+    for (int n = 0; n < 8 * 48; ++n) {
+        unsigned sample = (n * 237 + 17) & 1023;
+        src10[1 + 2*n] = sample & 255;
+        src10[2 + 2*n] = sample >> 8;
+    }
+    for (int uv = 0; uv <= 1; ++uv) {
+        const int step = uv + 1;
+        memset(out10, 0xcc, sizeof(out10));
+        vd2_half10(out10 + 1, 32, src10 + 1, 96, 44, 8, uv);
+        assert(out10[0] == 0xcc);
+        for (int y = 0; y < 4; ++y)
+            for (int x = 0; x < 32; ++x) {
+                int expected = 0xcc;
+                if (x < 22) {
+                    int n = 96*y + 2*x - x%step;
+                    int l = ((n*237+17)&1023) + (((n+48)*237+17)&1023);
+                    int r = (((n+step)*237+17)&1023) + (((n+step+48)*237+17)&1023);
+                    expected = ((l+1)/2 + (r+1)/2 + 1) / 8;
+                }
+                assert(out10[1 + 32*y + x] == expected);
+            }
+    }
     assert(vd2_valid_surface(1280, 720, 1280, 8, 1382400, 1382400));
     assert(vd2_valid_surface(1920, 1088, 1920, 8, 4 << 20, 0));
     assert(vd2_valid_surface(3840, 2160, 3840, 8, uhd / 2, uhd / 2));
