@@ -82,7 +82,7 @@ Both decoders output NV12 for the console renderer.
  extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1420 @@
+@@ -0,0 +1,1434 @@
 +/*
 + * PS4 Videodec2 H.264 and HEVC hardware decoders.
 + *
@@ -881,6 +881,7 @@ Both decoders output NV12 for the console renderer.
 +    OrbisVideodec2DecoderConfigInfo dc;
 +    size_t align, stride;
 +    int ret, count;
++    int accepted = 0;
 +
 +    const int hevc = avctx->codec_id == AV_CODEC_ID_HEVC;
 +    if (!hevc && avctx->codec_id != AV_CODEC_ID_H264)
@@ -931,6 +932,10 @@ Both decoders output NV12 for the console renderer.
 +        goto fail;
 +    }
 +
++    const int retry_dpb = hevc && s->surface_bits == 10 && s->width > 1920;
++    const int retry_depth = hevc && s->pipeline_depth == 2;
++    int attempt = 0;
++retry_config:
 +    videodec2_fill_decoder_config_ex(&dc, s->api.queue, s->width, s->height,
 +                                     s->pipeline_depth, s->thread_prio);
 +
@@ -949,10 +954,8 @@ Both decoders output NV12 for the console renderer.
 +    /* A successful firmware query can still exceed our allocation
 +     * budget. Try the other resource and then a smaller DPB for UHD
 +     * Main10. Try serial mode before reducing the reference budget. */
-+    const int retry_dpb = hevc && s->surface_bits == 10 && s->width > 1920;
-+    const int retry_depth = hevc && s->pipeline_depth == 2;
-+    int accepted = 0;
-+    for (int attempt = 0; attempt <= retry_dpb + retry_depth && !accepted; ++attempt) {
++    accepted = 0;
++    for (; attempt <= retry_dpb + retry_depth; ++attempt) {
 +        if (attempt > retry_depth && retry_dpb)
 +            dc.maxDpbFrameCount = 6;
 +        if (attempt && retry_depth)
@@ -975,6 +978,8 @@ Both decoders output NV12 for the console renderer.
 +            if (accepted)
 +                break;
 +        }
++        if (accepted)
++            break;
 +    }
 +    if (!accepted) {
 +        ret = AVERROR_EXTERNAL;
@@ -1098,6 +1103,15 @@ Both decoders output NV12 for the console renderer.
 +        s->dec = NULL;
 +    }
 +    videodec2_free_memories(s);
++    /* A positive QueryDecoderMemoryInfo is not a successful CreateDecoder.
++     * Release every allocation before retrying the next smaller shape. */
++    if (accepted && attempt < retry_depth + retry_dpb) {
++        ++attempt;
++        av_log(avctx, AV_LOG_ERROR,
++               "videodec2: retry HEVC configuration attempt=%d depth=1 dpb=%d\n",
++               attempt, attempt > retry_depth ? 6 : 8);
++        goto retry_config;
++    }
 +    if (s->loaded) {
 +        videodec2_unload(&s->api);
 +        s->loaded = 0;

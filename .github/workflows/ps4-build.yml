@@ -130,7 +130,7 @@ jobs:
             echo "::error::CPython was linked with a fallback resolver"
             exit 1
           fi
-          for symbol in ff_vf_scale ff_hevc_mp4toannexb_bsf __wrap_socket ff_hevc_videodec2_decoder __wrap_setsockopt __wrap_send __wrap_recv __wrap_sendto __wrap_recvfrom __wrap_sendmsg __wrap_recvmsg __wrap_clock_gettime __wrap_clock_nanosleep getaddrinfo freeaddrinfo getnameinfo ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
+          for symbol in ps4_ntfs_read ps4_ntfs_open ntfs_device_mount ff_vf_scale ff_hevc_mp4toannexb_bsf __wrap_socket ff_hevc_videodec2_decoder __wrap_setsockopt __wrap_send __wrap_recv __wrap_sendto __wrap_recvfrom __wrap_sendmsg __wrap_recvmsg __wrap_clock_gettime __wrap_clock_nanosleep getaddrinfo freeaddrinfo getnameinfo ff_h264_videodec2_decoder ff_hevc_decoder Py_InitializeFromConfig Py_NewInterpreterFromConfig PyThread_set_stacksize _Py_ps4_mbrtowc ps4_ram_alloc_aligned ps4_attach_wal PyObject_SetArenaAllocator PS4ISA_ADDON_Create; do
             grep -E " ${symbol}$" build/linked-symbols.txt || {
               echo "::error::Required runtime component is missing: $symbol"
               exit 1

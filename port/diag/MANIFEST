@@ -1,7 +1,7 @@
 base d686683a55d50e576dd282f53fb2bf9914931b38
 commits 12
-patches 51
-overlay 23
+patches 52
+overlay 25
 sha256
 9ab07fba57e33f217bf15ec0ee65f4d79c26902329d06301e9441ad2d9d979e2  patches/0001-ps4-build-and-toolchain-support.patch
 b46f49dc71984b602ee24d0248ef917da198d8173084993e0647ab85804b4f8f  patches/0002-ps4-ABI-compatibility-for-the-Orbis-toolchain.patch
@@ -54,9 +54,10 @@ a614a5d4f9526749a992126dc97063b100a423388fb8bf2c27e7a5086b94500d  patches/0047-p
 97efb77831e490fd8892e0b43a586b17745c086a78af73e5b61679ab494299ac  patches/0049-ps4-uhd-memory-and-audio-port-reuse-work-in-progress.patch
 54f3a26ca2ae3c371182364154180356c764996ef64c10270f1a7af70050fea5  patches/0050-ps4-uhd-pacing-and-subtitle-atlas-work-in-progress.patch
 30df6398471499b2035fe5a0979ff16e382d0b7146d3ed9614427dfd6ad08d23  patches/0051-ps4-on-demand-read-only-usb-check-work-in-progress.patch
+d11b8fd1a82b62b4b6f21b7c91be412c242ce8008fe6935965072fc5d453063b  patches/0052-ps4-ntfs-vfs-and-videodec2-create-retry-work-in-progress.patch
 ee1fd825ebf50acbaa4b2ab0013028b976ad682ead2a2d74f9c1fcdba1b165d1  ./tools/depends/target/ffmpeg/015-ffmpeg-all-ps4-net-policy.patch
 dbce78bad7dd7c7d514d03ccfb295a811528c786e04265d335fef1b22ee62de2  ./tools/depends/target/ffmpeg/016-ffmpeg-all-tls-mbedtls-ca-env.patch
-59d08097db5d9d3223266bc2593d77c9595f4edf3c134db8cceea0fa605374bd  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
+247aae73c80df703ae2896e9d6bc317b2871cbed3d5f819b42d41be8494a6a3a  ./tools/depends/target/ffmpeg/017-ffmpeg-all-ps4-videodec2.patch
 30d8c9d822ae9d82c7e735c9922ea495869c6defeb775a5b1e64b965162990aa  ./tools/depends/target/ffmpeg/018-ffmpeg-all-ps4-tls-session-resume.patch
 17795737f18dc9861a48a767af2f9bf8fe35dfa329ff5d775d0d9b5ee0421f81  ./tools/depends/target/ffmpeg/019-ffmpeg-all-ps4-native-http.patch
 7a4943ff8fe77a1252a29298197c60f7e22919c1d0381613ce6e6a60068667ce  ./xbmc/cores/VideoPlayer/PS4VideoTrace.h
@@ -67,6 +68,8 @@ ada5ffabcc0e586ba9563df0c663cd3d09f3c5300c5ed3f9007b5bc087533eef  ./xbmc/platfor
 a00b24b95e8e2ef3b8db6b5e9aef514a9a4d248cace38f9dea04c277ef392f8e  ./xbmc/platform/ps4/PS4Clock.cpp
 7e764c39cc6e186bc127cec1afd328d13da274577ddc117a42533f70fbd3ce48  ./xbmc/platform/ps4/PS4MemCanary.cpp
 db29805b996c81fe4a9e1a9cba2d5aab2028682e3d0f3a6e3321ae77b3257bc8  ./xbmc/platform/ps4/PS4MemCanary.h
+d9000bd9ef8dbe0f3a643d09e027a39099f8aad798506c9187d3769a6b4ce4d2  ./xbmc/platform/ps4/PS4NTFS.cpp
+6e2849c7db309e6e2581bf15f12736ea0a96b3b3e9386e620bf65d8c07d5d82d  ./xbmc/platform/ps4/PS4NTFS.h
 4a4dcde1dfbc6f398b01a1f07960639b91ac9797e989f3d334d798b39ec8c71b  ./xbmc/platform/ps4/PS4OwnerHooks.h
 c7a89f630e8de9f29888019e7a46b32220ae97e48ad88f3d67c24d3c020267d5  ./xbmc/platform/ps4/PS4PluginInput.h
 ca900a6b3b7e716149b4b7ffa38d6e782d436f9bce1abadf178ce6d208ec466e  ./xbmc/platform/ps4/PS4RamHeap.cpp

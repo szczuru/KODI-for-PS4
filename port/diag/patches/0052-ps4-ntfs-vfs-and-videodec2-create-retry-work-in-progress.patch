@@ -1,0 +1,110 @@
+--- a/xbmc/filesystem/DirectoryFactory.cpp
++++ b/xbmc/filesystem/DirectoryFactory.cpp
+@@ -7,6 +7,9 @@
+  */
+ 
+ #include "DirectoryFactory.h"
++#ifdef __ORBIS__
++#include "platform/ps4/PS4NTFS.h"
++#endif
+ 
+ #include "AddonsDirectory.h"
+ #ifdef HAVE_LIBBLURAY
+@@ -121,6 +124,10 @@
+  */
+ IDirectory* CDirectoryFactory::Create(const CURL& url)
+ {
++#ifdef __ORBIS__
++  if (url.IsProtocol("ntfs"))
++    return XFILE::CreatePS4NTFSDirectory();
++#endif
+   if (!CWakeOnAccess::GetInstance().WakeUpHost(url))
+     return NULL;
+ 
+--- a/xbmc/filesystem/FileFactory.cpp
++++ b/xbmc/filesystem/FileFactory.cpp
+@@ -8,6 +8,9 @@
+ 
+ #include "network/Network.h"
+ #include "FileFactory.h"
++#ifdef __ORBIS__
++#include "platform/ps4/PS4NTFS.h"
++#endif
+ #ifdef TARGET_POSIX
+ #include "platform/posix/filesystem/PosixFile.h"
+ #elif defined(TARGET_WINDOWS)
+@@ -85,6 +88,10 @@
+ 
+ IFile* CFileFactory::CreateLoader(const CURL& url)
+ {
++#ifdef __ORBIS__
++  if (url.IsProtocol("ntfs"))
++    return XFILE::CreatePS4NTFSFile();
++#endif
+   if (!CWakeOnAccess::GetInstance().WakeUpHost(url))
+     return NULL;
+ 
+--- a/xbmc/platform/posix/PosixMountProvider.cpp
++++ b/xbmc/platform/posix/PosixMountProvider.cpp
+@@ -65,7 +65,13 @@
+ void CPosixMountProvider::GetDrives(std::vector<CMediaSource>& drives)
+ {
+ #if defined(__ORBIS__)
+-  // Orbis has no mount command. Browse only directories exposed by the system.
++  // Discover NTFS partitions on demand instead of polling USB during playback.
++  CMediaSource ntfs;
++  ntfs.strName = "USB (NTFS)";
++  ntfs.strPath = "ntfs://usb/";
++  ntfs.m_iDriveType = SourceType::REMOVABLE;
++  ntfs.m_ignore = true;
++  drives.push_back(ntfs);
+   for (const char* path : {"/disc", "/usb0", "/usb1"})
+   {
+     DIR* directory = opendir(path);
+--- a/xbmc/platform/ps4/CMakeLists.txt
++++ b/xbmc/platform/ps4/CMakeLists.txt
+@@ -15,6 +15,7 @@
+             PS4MemCanary.cpp
+             PS4HardwareProfile.cpp
+             PS4MediaAccess.cpp
++            PS4NTFS.cpp
+             PS4MediaCredentials.c
+             PS4Launcher.cpp
+             PS4DatabaseLocks.cpp
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -536,7 +536,7 @@
+     -Wl,--wrap=clock_gettime,--wrap=clock_nanosleep
+     -Wl,--wrap=malloc,--wrap=free,--wrap=calloc,--wrap=realloc
+     -Wl,--wrap=memalign,--wrap=posix_memalign,--wrap=aligned_alloc)
+-  target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libps4repo-expat.a")
++  target_link_libraries(${APP_NAME_LC} "$ENV{DEPS_PS4}/lib/libps4repo-expat.a" "$ENV{DEPS_PS4}/lib/libps4ntfs.a")
+ endif()
+ unset(_MAIN_LIBRARIES)
+ 
+--- a/xbmc/utils/URIUtils.cpp
++++ b/xbmc/utils/URIUtils.cpp
+@@ -465,6 +465,10 @@
+ 
+ bool URIUtils::HasEncodedFilename(const CURL& url)
+ {
++#ifdef __ORBIS__
++  if (url.IsProtocol("ntfs"))
++    return true;
++#endif
+   const std::string prot2 = url.GetTranslatedProtocol();
+ 
+   // For now assume only (quasi) http internet streams use URL encoding
+--- a/xbmc/URL.cpp
++++ b/xbmc/URL.cpp
+@@ -572,6 +572,10 @@
+ 
+ bool CURL::IsLocal() const
+ {
++#ifdef __ORBIS__
++  if (IsProtocol("ntfs"))
++    return true;
++#endif
+   return (m_strProtocol.empty() || IsLocalHost() || IsProtocol("win-lib"));
+ }
+ 

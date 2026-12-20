@@ -49,3 +49,4 @@
 0049-ps4-uhd-memory-and-audio-port-reuse-work-in-progress.patch
 0050-ps4-uhd-pacing-and-subtitle-atlas-work-in-progress.patch
 0051-ps4-on-demand-read-only-usb-check-work-in-progress.patch
+0052-ps4-ntfs-vfs-and-videodec2-create-retry-work-in-progress.patch
