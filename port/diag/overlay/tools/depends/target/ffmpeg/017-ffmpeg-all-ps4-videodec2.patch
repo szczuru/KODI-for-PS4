@@ -82,7 +82,7 @@ Both decoders output NV12 for the console renderer.
  extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1383 @@
+@@ -0,0 +1,1420 @@
 +/*
 + * PS4 Videodec2 H.264 and HEVC hardware decoders.
 + *
@@ -357,6 +357,34 @@ Both decoders output NV12 for the console renderer.
 +            }
 +    }
 +}
++/* Accept exactly one disposable Annex B picture, optionally prefixed by
++ * an AUD. Keep parameter sets, metadata, other layers and mixed packets.
++ * VCL types TRAIL_N, TSA_N, STSA_N, RADL_N, RASL_N are never references. */
++static int vd2_disposable_hevc(const uint8_t *src, int n)
++{
++    int picture = -1;
++    int start = 0;
++    for (int i = 0; i <= n - 3; ++i) {
++        if (src[i] || src[i+1] || src[i+2] != 1)
++            continue;
++        if (i > n - 6 || (src[i+3] & 0x81) || (src[i+4] & 0xf8) || !(src[i+4] & 7))
++            return 0;
++        if (!start && (i > 1 || (i && src[0])))
++            return 0;
++        const int type = src[i+3] >> 1;
++        if (type != 35 || start) {
++            if (type > 8 || (type & 1) ||
++                ((picture < 0) != !!(src[i+5] & 0x80)) ||
++                (picture >= 0 && picture != type))
++                return 0;
++            picture = type;
++        }
++        start = 1;
++        i += 4;
++    }
++    return picture >= 0;
++}
++
 +/* END PS4 surface helpers */
 +
 +static void copy_video_rows(uint8_t *dst, int dst_pitch, const uint8_t *src,
@@ -427,6 +455,7 @@ Both decoders output NV12 for the console renderer.
 +    unsigned measured;
 +    int64_t submit_us, read_us;
 +    unsigned pending;
++    unsigned skipped_nonref;
 +    unsigned in_use;
 +    unsigned drained;
 +
@@ -861,7 +890,7 @@ Both decoders output NV12 for the console renderer.
 +        avctx->coded_height > (hevc ? 2160 : 1088) ||
 +        (s->surface_bits != 8 && !(hevc && s->surface_bits == 10)))
 +        return AVERROR(EINVAL);
-+    if (hevc && (avctx->coded_width != 3840 || s->surface_bits != 8 || s->pipeline_depth > 2))
++    if (hevc && (avctx->coded_width != 3840 || s->pipeline_depth > 2))
 +        s->pipeline_depth = 1;
 +
 +    avctx->pix_fmt = AV_PIX_FMT_NV12;
@@ -919,12 +948,12 @@ Both decoders output NV12 for the console renderer.
 +
 +    /* A successful firmware query can still exceed our allocation
 +     * budget. Try the other resource and then a smaller DPB for UHD
-+     * Main10. For high frame rates allow a serial firmware fallback. */
++     * Main10. Try serial mode before reducing the reference budget. */
 +    const int retry_dpb = hevc && s->surface_bits == 10 && s->width > 1920;
 +    const int retry_depth = hevc && s->pipeline_depth == 2;
 +    int accepted = 0;
-+    for (int attempt = 0; attempt <= (retry_dpb || retry_depth) && !accepted; ++attempt) {
-+        if (attempt && retry_dpb)
++    for (int attempt = 0; attempt <= retry_dpb + retry_depth && !accepted; ++attempt) {
++        if (attempt > retry_depth && retry_dpb)
 +            dc.maxDpbFrameCount = 6;
 +        if (attempt && retry_depth)
 +            dc.decodePipelineDepth = s->pipeline_depth = 1;
@@ -1137,6 +1166,14 @@ Both decoders output NV12 for the console renderer.
 +
 +    if (!s->dec)
 +        return AVERROR_EXTERNAL;
++
++    if (!drain && hevc && s->width >= 3840 && avctx->skip_frame >= AVDISCARD_NONREF &&
++        vd2_disposable_hevc(pkt->data, pkt->size)) {
++        if (++s->skipped_nonref % 24 == 1)
++            av_log(avctx, AV_LOG_ERROR, "videodec2: skipped non-reference pictures=%u\n",
++                   s->skipped_nonref);
++        return pkt->size;
++    }
 +
 +    if (!s->fb_mem.ptr || s->fb_count <= 0) {
 +        av_log(avctx, AV_LOG_ERROR, "videodec2: no framebuffer allocated.\n");

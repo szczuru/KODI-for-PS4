@@ -1,0 +1,239 @@
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -574,8 +574,7 @@
+       av_dict_set_int(&codecOptions, "half_uhd", 1, 0);
+     if (hints.codec == AV_CODEC_ID_HEVC)
+     {
+-      const bool overlap = hints.width == 3840 && hints.bitdepth == 8 && hints.fpsscale > 0 &&
+-          hints.fpsrate > 30LL * hints.fpsscale &&
++      const bool overlap = hints.width == 3840 &&
+           access("/data/kodi/videodec2-serial", F_OK) != 0;
+       av_dict_set_int(&codecOptions, "pipeline_depth", overlap ? 2 : 1, 0);
+     }
+--- a/xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
+@@ -630,11 +630,13 @@
+       }
+ 
+ #if defined(TARGET_PS4)
+-      // Let FFmpeg skip disposable HEVC pictures on oversized streams
+-      // when already late, even before frame-rate calibration finishes.
++      // Allow disposable pictures to be skipped before FPS calibration.
++      // Software-only oversize streams also need help when the queue runs dry.
++      const bool oversized = m_hints.width > 4096 || m_hints.height > 4096;
+       if (m_speed == DVD_PLAYSPEED_NORMAL && m_hints.codec == AV_CODEC_ID_HEVC &&
+-          (m_hints.width > 4096 || m_hints.height > 4096) &&
+-          (iDropDirective & DROP_VERYLATE) && !bPacketDrop && m_messageQueue.GetDataSize() > 0)
++          (m_hints.width >= 3840 || oversized) && !bPacketDrop &&
++          ((iDropDirective & DROP_VERYLATE) || (oversized && (iDropDirective & DROP_BUFFER_LEVEL))) &&
++          m_messageQueue.GetDataSize() > 0)
+         bRequestDrop = true;
+ #endif
+       int codecControl = 0;
+--- a/xbmc/cores/VideoPlayer/DVDFileInfo.cpp
++++ b/xbmc/cores/VideoPlayer/DVDFileInfo.cpp
+@@ -13,6 +13,10 @@
+ #include "FileItem.h"
+ #include "FileItemList.h"
+ #include "ServiceBroker.h"
++#if defined(TARGET_PS4)
++#include "application/ApplicationComponents.h"
++#include "application/ApplicationPlayer.h"
++#endif
+ #include "filesystem/StackDirectory.h"
+ #include "guilib/Texture.h"
+ #include "network/NetworkFileItemClassify.h"
+@@ -250,6 +254,17 @@
+ }
+ } // namespace
+ 
++#if defined(TARGET_PS4)
++// Avoid competing with the active player for CPU and frame memory.
++static bool DeferUHDFrameProbe(int width)
++{
++  if (width < 3840)
++    return false;
++  const auto player = CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>();
++  return player && player->IsPlayingVideo();
++}
++#endif
++
+ std::unique_ptr<CTexture> CDVDFileInfo::ExtractThumbToTexture(const CFileItem& fileItem,
+                                                               int chapterNumber)
+ {
+@@ -316,6 +331,10 @@
+     pProcessInfo->SetPixFormats(pixFmts);
+ 
+     CDVDStreamInfo hint(*demuxer->GetStream(demuxerId, nVideoStream), true);
++#if defined(TARGET_PS4)
++    if (chapterNumber <= 0 && DeferUHDFrameProbe(hint.width))
++      return {};
++#endif
+     hint.codecOptions = CODEC_FORCE_SOFTWARE;
+ 
+     std::unique_ptr<CDVDVideoCodec> pVideoCodec =
+@@ -585,7 +604,11 @@
+         }
+       }
+       // look for DV EL type and/or hdr10+
+-      if (vstream->hdr_type != StreamHdrType::HDR_TYPE_NONE &&
++      if (
++#if defined(TARGET_PS4)
++          !DeferUHDFrameProbe(vstream->iWidth) &&
++#endif
++          vstream->hdr_type != StreamHdrType::HDR_TYPE_NONE &&
+           vstream->hdr_type != StreamHdrType::HDR_TYPE_HLG && vstream->dovi.dv_profile != 5 &&
+           vstream->dovi.dv_profile <= 10 && p->m_strHdrTypeAlt != "hlg")
+       {
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererUtil.cpp
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererUtil.cpp
+@@ -171,6 +171,80 @@
+ 
+ bool convert_quad(ASS_Image* images, SQuads& quads, int max_x)
+ {
++#if defined(TARGET_PS4)
++  // BEGIN PS4 subtitle atlas
++  // Pad both axes for the shim's R8 pitch and tile height. Leave a
++  // transparent border around each libass bitmap for bilinear sampling.
++  if (!images || max_x <= 0)
++    return false;
++  const auto visible = [](const ASS_Image* im)
++  {
++    return (im->color & 255) != 255 && im->w > 0 && im->h > 0;
++  };
++  int limit = max_x > 4096 ? 4096 : max_x;
++  int width = 0;
++  int count = 0;
++  for (auto* im = images; im; im = im->next)
++  {
++    if (!visible(im))
++      continue;
++    if (!im->bitmap || im->w > 4094 || im->h > 4094 || im->stride < im->w ||
++        im->stride > 1048576 || ++count > 65536)
++      return false;
++    if (limit < im->w + 2)
++      limit = im->w + 2;
++    width += im->w + 2;
++    if (width > limit)
++      width = limit;
++  }
++  if (!count)
++    return false;
++  quads.size_x = (width + 63) & ~63;
++  quads.quad.clear();
++  quads.quad.reserve(count);
++  int x = 0, y = 0, row = 0;
++  for (auto* im = images; im; im = im->next)
++  {
++    if (!visible(im))
++      continue;
++    if (x + im->w + 2 > quads.size_x)
++    {
++      x = 0;
++      y += row;
++      row = 0;
++    }
++    if (y + im->h + 2 > 4096)
++      return false;
++    auto& q = quads.quad.emplace_back();
++    q.u = x + 1;
++    q.v = y + 1;
++    q.x = im->dst_x;
++    q.y = im->dst_y;
++    q.w = im->w;
++    q.h = im->h;
++    q.r = im->color >> 24;
++    q.g = (im->color >> 16) & 255;
++    q.b = (im->color >> 8) & 255;
++    q.a = 255 - (im->color & 255);
++    x += im->w + 2;
++    if (row < im->h + 2)
++      row = im->h + 2;
++  }
++  quads.size_y = (y + row + 7) & ~7;
++  quads.texture.assign(quads.size_x * quads.size_y, 0);
++  size_t index = 0;
++  for (auto* im = images; im; im = im->next)
++  {
++    if (!visible(im))
++      continue;
++    const auto& q = quads.quad[index++];
++    for (int line = 0; line < q.h; ++line)
++      memcpy(quads.texture.data() + (q.v + line) * quads.size_x + q.u,
++             im->bitmap + static_cast<size_t>(line) * im->stride, q.w);
++  }
++  return true;
++  // END PS4 subtitle atlas
++#else
+   ASS_Image* img;
+   int count = 0;
+ 
+@@ -279,6 +353,7 @@
+     data   += img->w + 1;
+   }
+   return true;
++#endif
+ }
+ 
+ bool ShouldConvertPQPaletteToSRGB(bool isHDROverlay)
+--- a/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererGLES.cpp
++++ b/xbmc/cores/VideoPlayer/VideoRenderers/OverlayRendererGLES.cpp
+@@ -293,6 +293,11 @@
+   SQuads quads;
+   if (!convert_quad(images, quads, static_cast<int>(width)))
+     return;
++#if defined(TARGET_PS4)
++  // Previous video uploads can leave a chroma unit and a nonzero row stride.
++  glActiveTexture(GL_TEXTURE0);
++  glPixelStorei(0x0CF2 /* GL_UNPACK_ROW_LENGTH */, 0);
++#endif
+ 
+   glGenTextures(1, &m_texture);
+   glBindTexture(GL_TEXTURE_2D, m_texture);
+@@ -387,6 +392,9 @@
+ {
+   if (m_texture == 0 || m_vertexCount == 0)
+     return;
++#if defined(TARGET_PS4)
++  glActiveTexture(GL_TEXTURE0);
++#endif
+ 
+   glEnable(GL_BLEND);
+ 
+--- a/xbmc/utils/CharsetConverter.cpp
++++ b/xbmc/utils/CharsetConverter.cpp
+@@ -880,7 +880,34 @@
+ 
+ bool CCharsetConverter::MacintoshToUTF8(const std::string& macStringSrc, std::string& utf8StringDst)
+ {
++#if defined(TARGET_PS4)
++  // The target iconv lacks Mac Roman, used in legacy SFNT name records.
++  static constexpr char32_t macRoman[] = {
++    0x00c4, 0x00c5, 0x00c7, 0x00c9, 0x00d1, 0x00d6, 0x00dc, 0x00e1,
++    0x00e0, 0x00e2, 0x00e4, 0x00e3, 0x00e5, 0x00e7, 0x00e9, 0x00e8,
++    0x00ea, 0x00eb, 0x00ed, 0x00ec, 0x00ee, 0x00ef, 0x00f1, 0x00f3,
++    0x00f2, 0x00f4, 0x00f6, 0x00f5, 0x00fa, 0x00f9, 0x00fb, 0x00fc,
++    0x2020, 0x00b0, 0x00a2, 0x00a3, 0x00a7, 0x2022, 0x00b6, 0x00df,
++    0x00ae, 0x00a9, 0x2122, 0x00b4, 0x00a8, 0x2260, 0x00c6, 0x00d8,
++    0x221e, 0x00b1, 0x2264, 0x2265, 0x00a5, 0x00b5, 0x2202, 0x2211,
++    0x220f, 0x03c0, 0x222b, 0x00aa, 0x00ba, 0x03a9, 0x00e6, 0x00f8,
++    0x00bf, 0x00a1, 0x00ac, 0x221a, 0x0192, 0x2248, 0x2206, 0x00ab,
++    0x00bb, 0x2026, 0x00a0, 0x00c0, 0x00c3, 0x00d5, 0x0152, 0x0153,
++    0x2013, 0x2014, 0x201c, 0x201d, 0x2018, 0x2019, 0x00f7, 0x25ca,
++    0x00ff, 0x0178, 0x2044, 0x20ac, 0x2039, 0x203a, 0xfb01, 0xfb02,
++    0x2021, 0x00b7, 0x201a, 0x201e, 0x2030, 0x00c2, 0x00ca, 0x00c1,
++    0x00cb, 0x00c8, 0x00cd, 0x00ce, 0x00cf, 0x00cc, 0x00d3, 0x00d4,
++    0xf8ff, 0x00d2, 0x00da, 0x00db, 0x00d9, 0x0131, 0x02c6, 0x02dc,
++    0x00af, 0x02d8, 0x02d9, 0x02da, 0x00b8, 0x02dd, 0x02db, 0x02c7,
++  };
++  std::u32string decoded;
++  decoded.reserve(macStringSrc.size());
++  for (unsigned char ch : macStringSrc)
++    decoded += ch < 128 ? static_cast<char32_t>(ch) : macRoman[ch - 128];
++  return CInnerConverter::stdConvert(Utf32ToUtf8, decoded, utf8StringDst);
++#else
+   return CInnerConverter::stdConvert(MacintoshToUtf8, macStringSrc, utf8StringDst);
++#endif
+ }
+ 
+ bool CCharsetConverter::utf8logicalToVisualBiDi(const std::string& utf8StringSrc, std::string& utf8StringDst, bool failOnBadString /*= false*/)

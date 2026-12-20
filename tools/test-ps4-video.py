@@ -16,6 +16,27 @@ tests = r"""
 
 int main(void)
 {
+    uint8_t au[] = {0,0,0,1,70,1,0x50, 0,0,1,0,1,0x80,0x21};
+    for (int n=0; n<13; ++n)
+        assert(!vd2_disposable_hevc(au, n));
+    for (int type=0; type<64; ++type) {
+        au[10] = type << 1;
+        assert(vd2_disposable_hevc(au, sizeof au) == (type <= 8 && !(type & 1)));
+    }
+    au[10] = 0;
+    assert(vd2_disposable_hevc(au+7, 7));
+    au[4] = 66;
+    assert(!vd2_disposable_hevc(au, sizeof au));
+    au[11] = 9;
+    assert(!vd2_disposable_hevc(au+7, 7));
+    au[11] = 0;
+    assert(!vd2_disposable_hevc(au+7, 7));
+    uint8_t slices[] = {0,0,1,0,1,128,1,0,0,0,1,0,1,1};
+    assert(vd2_disposable_hevc(slices, sizeof slices));
+    slices[13] = 128;
+    assert(!vd2_disposable_hevc(slices, sizeof slices));
+    slices[11] = 2;
+    assert(!vd2_disposable_hevc(slices, sizeof slices));
     const size_t uhd = 3840 * 2160 * 3;
     const uint64_t mib = 1u << 20;
     assert(vd2_memory_fits(8*mib, 300*mib, 64*mib, 36*mib, 65536, 11));
@@ -176,6 +197,57 @@ int main() {
 """
 with tempfile.TemporaryDirectory() as work:
     binary = Path(work) / "test-image"
+    subprocess.run(["c++", "-x", "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    "-no-pie", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    "-o", str(binary), "-"], input=harness, text=True, check=True)
+    subprocess.run([str(binary)], check=True)
+
+# Compile the actual PS4 branch of convert_quad against a minimal libass fixture.
+overlay = next((root / "port/diag/patches").glob("0050-*.patch")).read_text(encoding="utf-8")
+atlas = overlay.split("+  // BEGIN PS4 subtitle atlas\n")[1].split("+  // END PS4 subtitle atlas")[0]
+assert all(line.startswith("+") for line in atlas.splitlines())
+harness = r"""
+#include <cassert>
+#include <cstdint>
+#include <cstring>
+#include <vector>
+struct ASS_Image {
+    int w,h,stride;
+    uint8_t* bitmap;
+    uint32_t color;
+    int dst_x, dst_y;
+    ASS_Image* next;
+};
+struct SQuad { int u,v; unsigned char r,g,b,a; int x,y,w,h; };
+struct SQuads { int size_x=0,size_y=0; std::vector<uint8_t> texture; std::vector<SQuad> quad; };
+bool pack(ASS_Image* images, SQuads& quads, int max_x) {
+""" + "\n".join(line[1:] for line in atlas.splitlines()) + r"""
+}
+int main() {
+    SQuads out;
+    uint8_t data[135]={};
+    memset(data, 7, 64);
+    memset(data+71, 13, 64);
+    ASS_Image b{64,2,71,data,0x11223340,-3,20,nullptr};
+    ASS_Image hidden{7,9,9,nullptr,255,1,1,&b};
+    ASS_Image a{64,2,71,data,0,20,20,&hidden};
+    assert(pack(&a,out,32));
+    assert(out.size_x==128 && out.size_y==8 && out.quad.size()==2);
+    assert(out.quad[1].x==-3 && out.quad[1].a==191 && out.quad[1].g==34);
+    for(int y=0;y<8;++y) for(int x=0;x<128;++x)
+        assert(out.texture[y*128+x]==((x>=1 && x<=64) ? (y%4==1?7:y%4==2?13:0):0));
+    assert(pack(&a,out,1920) && out.quad[1].u==67 && out.quad[1].v==1);
+    b.stride=63;
+    assert(!pack(&a,out,32));
+    b.stride=b.w=4095;
+    assert(!pack(&a,out,4096));
+    b.w=64; b.h=4094;
+    assert(!pack(&a,out,32));
+    assert(!pack(nullptr,out,32));
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    binary = Path(work) / "test-subtitles"
     subprocess.run(["c++", "-x", "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-no-pie", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                     "-o", str(binary), "-"], input=harness, text=True, check=True)
