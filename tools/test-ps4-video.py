@@ -47,6 +47,33 @@ int main(void)
     for (int y = 0; y < 3; y++)
         for (int x = 0; x < 48; x++)
             assert(dst[1 + y * 48 + x] == (x < 38 ? values[(x + y) % 7] / 4 : 0xaa));
+    // Check luma and interleaved chroma against an independent 2x2
+    // reference, including unaligned input, row padding and the SIMD tail.
+    _Alignas(64) uint8_t input[8 * 3904];
+    uint8_t output[4 * 1936 + 1];
+    for (size_t n = 0; n < sizeof(input); ++n)
+        input[n] = (uint8_t)(n * 97 + n / 47);
+    for (int uv = 0; uv <= 1; ++uv)
+        for (int mode = 0; mode < 3; ++mode) {
+            const int w = mode == 2 ? 3828 : 3840;
+            const int step = uv + 1;
+            const uint8_t *base = input + (mode == 2);
+            memset(output, 0xa5, sizeof(output));
+            vd2_half_plane(output + 1, 1936, base, 3904, w, 8, uv, mode != 0);
+            assert(output[0] == 0xa5);
+            for (int y = 0; y < 4; ++y)
+                for (int x = 0; x < 1936; ++x) {
+                    int expected = 0xa5;
+                    if (x < w / 2) {
+                        const int offset = 2 * y * 3904 + 2 * x - (x % step);
+                        const uint8_t *r = base + offset;
+                        int left = (r[0] + r[3904] + 1) / 2;
+                        int right = (r[step] + r[3904 + step] + 1) / 2;
+                        expected = (left + right + 1) / 2;
+                    }
+                    assert(output[1 + y * 1936 + x] == expected);
+                }
+        }
     return 0;
 }
 """
@@ -59,3 +86,64 @@ with tempfile.TemporaryDirectory() as work:
                         *extra, "-o", str(binary), "-"], input=helpers + tests, text=True, check=True)
         subprocess.run([str(binary)], check=True)
 
+# Run the scaler failure paths from the Kodi patch with injected failures.
+# Exercise both an external texture and a temporary, FFmpeg-owned buffer.
+image = next((root / "port/diag/patches").glob("0048-*.patch")).read_text(encoding="utf-8")
+hunk = image.split("--- a/xbmc/guilib/FFmpegImage.cpp\n")[1].split("\n--- a/")[0]
+body = "\n".join(line[1:] for line in hunk.splitlines() if line.startswith((" ", "+")))
+body = body[body.index("  auto fail ="):body.rindex("  if (needsCopy)")]
+harness = r"""
+#include <cassert>
+struct Frame { int width=128, height=128, linesize[1]{}; unsigned char* data[1]{}; };
+static int fault, tableValue, released;
+static bool owned;
+constexpr int AVCOL_RANGE_JPEG=1, LOGWARNING=2;
+struct CLog { static void LogF(int, const char*, int, int, int, int) {} };
+void sws_freeContext(int* ctx) { if (ctx) ++released; }
+void av_frame_free(Frame** p) {
+    assert(((*p)->data[0] != nullptr) == owned);
+    ++released;
+    *p = nullptr;
+}
+int sws_getColorspaceDetails(int* ctx, int** a, int* src, int** b, int* dst, int* br, int* co, int* sa) {
+    assert(ctx);
+    if (fault == 2) return -1;
+    *src = *dst = *br = *co = *sa = 0;
+    *a = *b = fault == 3 ? nullptr : &tableValue;
+    return 0;
+}
+int sws_setColorspaceDetails(int* ctx, int* a, int, int* b, int, int, int, int) {
+    assert(ctx && a && b && fault > 3);
+    return fault == 4 ? -1 : 0;
+}
+int sws_scale(int* ctx, unsigned char**, int*, int, int, unsigned char**, int*) {
+    assert(ctx && fault > 4);
+    return fault == 5 ? -1 : fault == 6 ? 64 : 128;
+}
+bool run(bool needsCopy) {
+    Frame in, out;
+    Frame *frame = &in, *pictureRGB = &out;
+    unsigned char pixel = 0;
+    out.data[0] = &pixel;
+    int width=128, height=128, range=AVCOL_RANGE_JPEG;
+    int* context = fault == 1 ? nullptr : &tableValue;
+""" + body + r"""
+    return true;
+}
+int main() {
+    for (int i=0; i<2; ++i) {
+        owned = i;
+        for (fault=1; fault<=7; ++fault) {
+            released=0;
+            assert(run(owned) == (fault == 7));
+            assert(released == (fault == 1 || fault == 7 ? 1 : 2));
+        }
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    binary = Path(work) / "test-image"
+    subprocess.run(["c++", "-x", "c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                    "-no-pie", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
+                    "-o", str(binary), "-"], input=harness, text=True, check=True)
+    subprocess.run([str(binary)], check=True)

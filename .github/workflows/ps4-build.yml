@@ -41,7 +41,7 @@ jobs:
           glslangValidator --version
       - name: Test segmented PS4 heap with ASan and UBSan
         run: PLATFORM_DIR="$PWD/port/diag/overlay/xbmc/platform/ps4" bash scripts/test-ram-heap.sh
-      - name: Test Videodec2 surface bounds and Main10 conversion
+      - name: Test Videodec2 readback, Main10 and image allocation failures
         run: python3 -I tools/test-ps4-video.py
       - name: Test PS4 app metadata, icons and JSON escaping
         run: |

@@ -82,7 +82,7 @@ Both decoders output NV12 for the console renderer.
  extern const FFCodec ff_hnm4_video_decoder;
 --- /dev/null
 +++ b/libavcodec/videodec2dec.c
-@@ -0,0 +1,1210 @@
+@@ -0,0 +1,1314 @@
 +/*
 + * PS4 Videodec2 H.264 and HEVC hardware decoders.
 + *
@@ -138,6 +138,7 @@ Both decoders output NV12 for the console renderer.
 +#include "libavutil/intreadwrite.h"
 +#include "libavutil/log.h"
 +#include "libavutil/mem.h"
++#include "libavutil/time.h"
 +#include "libavutil/opt.h"
 +#include "libavutil/pixfmt.h"
 +
@@ -244,6 +245,49 @@ Both decoders output NV12 for the console renderer.
 +        }
 +    }
 +}
++
++/* Reduce the displayed surface during readback. The decoder still owns
++ * full-resolution reference pictures. Average the two rows, then each
++ * adjacent pair of luma samples or adjacent UV pairs independently. */
++#if defined(__SSE2__)
++#include <smmintrin.h>
++__attribute__((target("sse4.1")))
++#endif
++static void vd2_half_plane(uint8_t *dst, int dst_pitch, const uint8_t *src,
++                           int pitch, int width, int height, int uv, int wc)
++{
++    const int step = uv ? 2 : 1;
++    for (int y = 0; y < height; y += 2) {
++        const uint8_t *a = src + (size_t)y * pitch;
++        const uint8_t *b = a + pitch;
++        uint8_t *out = dst + (size_t)(y / 2) * dst_pitch;
++        int x = 0;
++#if defined(__SSE2__)
++        const int stream = wc && !(((uintptr_t)a | (uintptr_t)b) & 15);
++        const __m128i mask = uv ? _mm_setr_epi8(0,1,4,5,8,9,12,13,-1,-1,-1,-1,-1,-1,-1,-1)
++                                : _mm_setr_epi8(0,2,4,6,8,10,12,14,-1,-1,-1,-1,-1,-1,-1,-1);
++        for (; x + 16 <= width; x += 16) {
++            __m128i r0 = stream ? _mm_stream_load_si128((__m128i *)(a + x))
++                                : _mm_loadu_si128((const __m128i *)(a + x));
++            __m128i r1 = stream ? _mm_stream_load_si128((__m128i *)(b + x))
++                                : _mm_loadu_si128((const __m128i *)(b + x));
++            __m128i v = _mm_avg_epu8(r0, r1);
++            __m128i next = uv ? _mm_srli_si128(v, 2) : _mm_srli_si128(v, 1);
++            __m128i pair = _mm_shuffle_epi8(_mm_avg_epu8(v, next), mask);
++            _mm_storel_epi64((__m128i *)(out + x / 2), pair);
++        }
++#else
++        (void)wc;
++#endif
++        for (; x < width; x += step * 2)
++            for (int ch = 0; ch < step; ++ch) {
++                int i = x + ch;
++                int left = (a[i] + b[i] + 1) >> 1;
++                int right = (a[i + step] + b[i + step] + 1) >> 1;
++                out[x / 2 + ch] = (left + right + 1) >> 1;
++            }
++    }
++}
 +/* END PS4 surface helpers */
 +
 +static void copy_video_rows(uint8_t *dst, int dst_pitch, const uint8_t *src,
@@ -310,6 +354,9 @@ Both decoders output NV12 for the console renderer.
 +    int logged_au;
 +    int key_pending;
 +    int surface_bits;
++    int half;
++    unsigned measured;
++    int64_t submit_us, read_us;
 +    unsigned pending;
 +    unsigned in_use;
 +    unsigned drained;
@@ -763,6 +810,8 @@ Both decoders output NV12 for the console renderer.
 +
 +    s->width  = avctx->coded_width;
 +    s->height = avctx->coded_height;
++    s->half = s->half && hevc && s->surface_bits == 8 &&
++              s->width == 3840 && s->height == 2160;
 +
 +    ret = videodec2_load(&s->api, hevc);
 +    if (ret < 0) {
@@ -809,6 +858,21 @@ Both decoders output NV12 for the console renderer.
 +        memset(&dm, 0, sizeof(dm));
 +        dm.thisSize = sizeof(dm);
 +        ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
++    }
++    if (ret && hevc && s->surface_bits == 10 && s->width == 3840 && s->height == 2160) {
++        /* Retry a smaller DPB only after both resources reject eight slots.
++         * Do not change the stream profile, depth, or coded dimensions. */
++        av_log(avctx, AV_LOG_ERROR, "videodec2: Main10 query rc=0x%08x; retry dpb=6.\n",
++               (unsigned)ret);
++        dc.maxDpbFrameCount = 6;
++        for (int n = 0; n < 2; ++n) {
++            dc.resourceType = n ? 2 : ORBIS_VIDEODEC2_RESOURCE_TYPE_EMBEDDED;
++            memset(&dm, 0, sizeof(dm));
++            dm.thisSize = sizeof(dm);
++            ret = s->api.QueryDecoderMemoryInfo(&dc, &dm);
++            if (!ret)
++                break;
++        }
 +    }
 +    /* Query each stream on the running firmware. The module may be
 +     * present even when this particular profile or resolution is not. */
@@ -891,7 +955,13 @@ Both decoders output NV12 for the console renderer.
 +        s->fb_count  = count;
 +        s->fb_next   = 0;
 +
-+        ret = videodec2_dmem_alloc_fb(&s->fb_mem, stride * (size_t)count, align);
++        /* Stream UHD directly from WC memory. This avoids clflush over
++         * 194400 cache lines on every readback. Preserve larger alignments. */
++        if (s->half && align == ORBIS_VIDEODEC2_DMEM_ALIGN)
++            ret = videodec2_dmem_alloc(&s->fb_mem, stride * (size_t)count,
++                                       ORBIS_VIDEODEC2_DMEM_TYPE_GARLIC);
++        else
++            ret = videodec2_dmem_alloc_fb(&s->fb_mem, stride * (size_t)count, align);
 +        if (ret < 0)
 +            goto fail;
 +    }
@@ -925,6 +995,10 @@ Both decoders output NV12 for the console renderer.
 +    av_log(avctx, AV_LOG_INFO,
 +           "videodec2: CreateDecoder rc=0x%08x dec=%p\n",
 +           (unsigned)ret, s->dec);
++    if (s->half) {
++        avctx->width = s->width / 2;
++        avctx->height = s->height / 2;
++    }
 +    return 0;
 +
 +fail:
@@ -992,6 +1066,7 @@ Both decoders output NV12 for the console renderer.
 +    const int hevc = avctx->codec_id == AV_CODEC_ID_HEVC;
 +    const int drain = pkt->size <= 0;
 +    int slot = -1;
++    int64_t started, submitted;
 +
 +    *got_frame = 0;
 +
@@ -1076,8 +1151,11 @@ Both decoders output NV12 for the console renderer.
 +    memset(&out, 0, sizeof(out));
 +    out.thisSize = sizeof(out);
 +
++    started = av_gettime_relative();
 +    ret = drain ? s->api.Flush(s->dec, &fb, &out)
 +                : s->api.Decode(s->dec, &in, &fb, &out);
++    submitted = av_gettime_relative();
++    s->submit_us += submitted - started;
 +    if (drain && (ret != 0 || !out.isValid)) {
 +        s->drained = 1;
 +        return 0;
@@ -1149,6 +1227,10 @@ Both decoders output NV12 for the console renderer.
 +    }
 +#endif
 +
++    if (s->half) {
++        frame->width = s->width / 2;
++        frame->height = s->height / 2;
++    }
 +    ret = ff_get_buffer(avctx, frame, 0);
 +    if (ret < 0)
 +        return ret;
@@ -1161,7 +1243,15 @@ Both decoders output NV12 for the console renderer.
 +        const uint8_t *uv = frame_base + (size_t)pitch * h;
 +        int uv_w = FFMIN(disp_w, frame->linesize[1]);
 +        int uv_h = FFMIN((disp_h + 1) / 2, (frame->height + 1) / 2);
-+        if (s->surface_bits == 10) {
++        if (s->half) {
++            if (frame->width != s->width / 2 || frame->height != s->height / 2 ||
++                frame->linesize[0] < frame->width || frame->linesize[1] < frame->width)
++                return AVERROR_INVALIDDATA;
++            vd2_half_plane(frame->data[0], frame->linesize[0], frame_base, pitch,
++                           s->width, s->height, 0, wc);
++            vd2_half_plane(frame->data[1], frame->linesize[1], uv, pitch,
++                           s->width, s->height / 2, 1, wc);
++        } else if (s->surface_bits == 10) {
 +            vd2_copy10(frame->data[0], frame->linesize[0], frame_base, pitch, copy_w, copy_h);
 +            vd2_copy10(frame->data[1], frame->linesize[1], uv, pitch, uv_w, uv_h);
 +        } else {
@@ -1211,6 +1301,16 @@ Both decoders output NV12 for the console renderer.
 +        s->key_pending = 0;
 +    }
 +
++    s->read_us += av_gettime_relative() - submitted;
++    if (++s->measured == 60) {
++        av_log(avctx, AV_LOG_ERROR,
++               "videodec2: timing %dx%d -> %dx%d wc=%d mean_submit_us=%lld mean_read_us=%lld\n",
++               s->width, s->height, frame->width, frame->height,
++               s->fb_mem.type == ORBIS_VIDEODEC2_DMEM_TYPE_GARLIC,
++               (long long)(s->submit_us / 60), (long long)(s->read_us / 60));
++        s->measured = 0;
++        s->submit_us = s->read_us = 0;
++    }
 +    if (!s->logged_sample) {
 +        av_log(avctx, AV_LOG_ERROR,
 +               "videodec2: out fmt=0x%x %ux%u pitchB=%u crop=%dx%d.\n",
@@ -1230,6 +1330,8 @@ Both decoders output NV12 for the console renderer.
 +    if (s->dec && s->api.Reset)
 +        s->api.Reset(s->dec);
 +    s->pending = s->in_use = s->drained = 0;
++    s->measured = 0;
++    s->submit_us = s->read_us = 0;
 +    s->fb_next    = 0;
 +    s->au_next    = 0;
 +    s->key_pending = 0;
@@ -1238,6 +1340,8 @@ Both decoders output NV12 for the console renderer.
 +#define OFFSET(x) offsetof(Videodec2DecodeContext, x)
 +#define VD2VD AV_OPT_FLAG_VIDEO_PARAM | AV_OPT_FLAG_DECODING_PARAM
 +static const AVOption videodec2_options[] = {
++    { "half_uhd", "Reduce 3840x2160 NV12 to 1080p during readback", OFFSET(half),
++      AV_OPT_TYPE_INT, { .i64 = 0 }, 0, 1, VD2VD },
 +    { "surface_bits", "Decoder output sample depth", OFFSET(surface_bits),
 +      AV_OPT_TYPE_INT, { .i64 = 8 }, 8, 10, VD2VD },
 +    { "pipeline_depth", "Videodec2 decode pipeline depth (1-4)", OFFSET(pipeline_depth),

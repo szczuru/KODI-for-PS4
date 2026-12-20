@@ -24,9 +24,10 @@ The development series lists readable `/mnt/disc`, `/mnt/usb0` and
 already expose the disc filesystem; this does not mount or decrypt discs.
 ### Video decoding in the development package
 
-A PS4 Slim on firmware 9.00 returned frames from Videodec2 for HEVC
-Main 720p24. UHD, Main10 and automatic AVC selection still need console
-validation. For known compatible profiles the port asks the firmware to
+A PS4 Slim on firmware 9.00 returned Videodec2 frames for AVC 1080p,
+HEVC Main10 1080p and HEVC Main 8-bit at 720p and 2160p. The 2160p60
+stream stuttered and the 2160p Main10 sample fell back to software.
+The new UHD readback and smaller Main10 DPB retry need console testing. For known compatible profiles the port asks the firmware to
 create a decoder per stream. The selection log records an attempt.
 Look for `Videodec2 first frame` to confirm output and check for a later
 `hardware-fallback`. Unsupported inputs and failed probes use FFmpeg.
@@ -34,8 +35,12 @@ Look for `Videodec2 first frame` to confirm output and check for a later
 - H.264 Baseline, Main and High 8-bit up to 1920x1088.
 - HEVC Main 8-bit and Main10 10-bit up to 4096x2160. The video surface
   is converted to 8-bit NV12. This does not enable HDR or UHD display output.
+- For 3840x2160 Main 8-bit, reduce the picture to 1080p during readback.
+  Create `/data/kodi/videodec2-full-uhd` to compare with full-size readback.
+  Look for `videodec2: timing` in kodi.log every 60 frames.
 - Larger frames exceeding the shim's 4096-pixel texture limit are
   decoded in software and scaled to fit 1920x1080 before texture upload.
+  Late HEVC playback can skip non-reference pictures before FPS calibration.
   Real-time 8K playback is not expected.
 - No enable file is needed. To force software create an empty
   `/data/kodi/videodec2-off`, or use `videodec2-h264-off` or

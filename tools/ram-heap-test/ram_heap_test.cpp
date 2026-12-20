@@ -338,7 +338,12 @@ int main() {
   void* planes[16]{};
   for (size_t alignment : {0, 3, 32, 4096})
     assert(!PS4VideoMemory::TryAllocate(&planes[0], alignment, plane));
-  assert(!PS4VideoMemory::TryAllocate(&planes[0], 64, 4096));
+  assert(!PS4VideoMemory::TryAllocate(&planes[0], 64, 0));
+  void* coefficients = nullptr;
+  assert(PS4VideoMemory::TryAllocate(&coefficients, 64, 4096));
+  assert(ps4_ram_owns(coefficients) && reinterpret_cast<uintptr_t>(coefficients) % 64 == 0);
+  ps4_ram_free(coefficients);
+  assert(ps4_ram_used(PS4_RAM_DOMAIN_P3) == baseline);
   assert(!PS4VideoMemory::TryAllocate(&planes[0], 64, SIZE_MAX));
   assert(!planes[0]);
   for (auto& p : planes)

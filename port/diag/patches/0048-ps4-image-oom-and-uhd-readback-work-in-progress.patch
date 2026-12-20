@@ -1,0 +1,117 @@
+--- a/xbmc/guilib/FFmpegImage.cpp
++++ b/xbmc/guilib/FFmpegImage.cpp
+@@ -856,18 +856,36 @@
+   SwsContext* context = sws_getContext(frame->width, frame->height, pixFormat, width, height,
+                                        AV_PIX_FMT_RGB32, SWS_BICUBIC, NULL, NULL, NULL);
+ 
++  // The destination may be caller-owned. Never hand a null context or
++  // uninitialized colorspace tables to swscale after an allocation failure.
++  auto fail = [&]() {
++    sws_freeContext(context);
++    if (!needsCopy)
++      pictureRGB->data[0] = nullptr;
++    av_frame_free(&pictureRGB);
++    CLog::LogF(LOGWARNING, "Skipping image after scaler failure ({}x{} -> {}x{})",
++               frame->width, frame->height, width, height);
++    return false;
++  };
++  if (!context)
++    return fail();
++
+   if (range == AVCOL_RANGE_JPEG)
+   {
+     int* inv_table = nullptr;
+     int* table = nullptr;
+     int srcRange, dstRange, brightness, contrast, saturation;
+-    sws_getColorspaceDetails(context, &inv_table, &srcRange, &table, &dstRange, &brightness, &contrast, &saturation);
+-    srcRange = 1;
+-    sws_setColorspaceDetails(context, inv_table, srcRange, table, dstRange, brightness, contrast, saturation);
+-  }
+-
+-  sws_scale(context, frame->data, frame->linesize, 0, frame->height, pictureRGB->data,
+-            pictureRGB->linesize);
++    if (sws_getColorspaceDetails(context, &inv_table, &srcRange, &table, &dstRange,
++                                 &brightness, &contrast, &saturation) < 0 ||
++        !inv_table || !table ||
++        sws_setColorspaceDetails(context, inv_table, 1, table, dstRange, brightness,
++                                 contrast, saturation) < 0)
++      return fail();
++  }
++
++  if (sws_scale(context, frame->data, frame->linesize, 0, frame->height, pictureRGB->data,
++                pictureRGB->linesize) != static_cast<int>(height))
++    return fail();
+   sws_freeContext(context);
+ 
+   if (needsCopy)
+--- a/xbmc/application/Application.cpp
++++ b/xbmc/application/Application.cpp
+@@ -2682,6 +2682,12 @@
+     static int64_t lastGuardMs = 0;
+     const int64_t nowMs = CurrentHostCounter() / (CurrentHostFrequency() / 1000);
+     const uint64_t flexible = KODI::MEMORY::GetAvailableFlexibleMemorySize();
++    // C libraries (SQLite, PCRE, curl) can run out of libc heap long
++    // before operator new fails because C++ has a direct-memory fallback.
++    // Release the small-block reserve once, before another burst of workers.
++    // Keep the separate kernel reserve available for pthread_create.
++    if (flexible <= 64ULL * 1024 * 1024 && PS4HeapReserveRelease())
++      CLog::Log(LOGINFO, "PS4 released libc reserve at flex={} MB", flexible / (1024 * 1024));
+     if (flexible < guardThreshold && nowMs - lastGuardMs >= 2000)
+     {
+       lastGuardMs = nowMs;
+--- a/xbmc/cores/FFmpeg.cpp
++++ b/xbmc/cores/FFmpeg.cpp
+@@ -21,6 +21,7 @@
+ #include <libavcodec/bsf.h>
+ }
+ 
++#include <cstring>
+ #include <map>
+ #include <mutex>
+ 
+@@ -82,6 +83,15 @@
+ 
+ void ff_avutil_log(void* ptr, int level, const char* format, va_list va)
+ {
++#if defined(TARGET_PS4)
++  // Emit only our fixed-format decoder diagnostics at normal verbosity.
++  // Never enable general FFmpeg input/network logging here.
++  if (format && std::strncmp(format, "videodec2:", 10) == 0 && level <= AV_LOG_ERROR)
++  {
++    CLog::Log(LOGINFO, "PS4 {}", StringUtils::FormatV(format, va));
++    return;
++  }
++#endif
+   std::unique_lock lock(m_logSection);
+   const CThread* threadId = CThread::GetCurrentThread();
+   std::string &buffer = g_logbuffer[threadId];
+--- a/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
++++ b/xbmc/cores/VideoPlayer/DVDCodecs/Video/DVDVideoCodecFFmpeg.cpp
+@@ -558,6 +558,10 @@
+   {
+     m_pCodecContext->level = hints.level;
+     av_dict_set_int(&codecOptions, "surface_bits", hints.bitdepth, 0);
++    if (hints.codec == AV_CODEC_ID_HEVC && hints.bitdepth == 8 &&
++        hints.width == 3840 && hints.height == 2160 &&
++        access("/data/kodi/videodec2-full-uhd", F_OK) != 0)
++      av_dict_set_int(&codecOptions, "half_uhd", 1, 0);
+   }
+   if (pCodec && std::strcmp(pCodec->name, "h264_videodec2") == 0)
+   {
+--- a/xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
++++ b/xbmc/cores/VideoPlayer/VideoPlayerVideo.cpp
+@@ -629,6 +629,14 @@
+         m_iLateFrames = 0;
+       }
+ 
++#if defined(TARGET_PS4)
++      // Let FFmpeg skip disposable HEVC pictures on oversized streams
++      // when already late, even before frame-rate calibration finishes.
++      if (m_speed == DVD_PLAYSPEED_NORMAL && m_hints.codec == AV_CODEC_ID_HEVC &&
++          (m_hints.width > 4096 || m_hints.height > 4096) &&
++          (iDropDirective & DROP_VERYLATE) && !bPacketDrop && m_messageQueue.GetDataSize() > 0)
++        bRequestDrop = true;
++#endif
+       int codecControl = 0;
+       if (iDropDirective & DROP_BUFFER_LEVEL)
+         codecControl |= DVD_CODEC_CTRL_HURRY;

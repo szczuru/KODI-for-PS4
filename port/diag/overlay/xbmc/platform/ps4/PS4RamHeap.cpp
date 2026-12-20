@@ -401,7 +401,7 @@ struct MemPolicy
 
 MemPolicy LoadMemPolicy()
 {
-  MemPolicy policy{112, 80, kDefaultHeapThresholdKb};
+  MemPolicy policy{144, 112, kDefaultHeapThresholdKb};
   FILE* file = std::fopen("/data/kodi/mem-policy.conf", "r");
   if (!file)
     return policy;
@@ -1351,6 +1351,10 @@ extern "C" int ps4_ram_choose_domain(size_t bytes, int hint)
   const uint64_t flex = ps4_ram_available_flexible();
   const uint64_t critical = static_cast<uint64_t>(Policy().criticalMb) * 1024ULL * 1024ULL;
   if (flex <= critical)
+    return PS4_RAM_DOMAIN_P2;
+  // Preserve headroom for add-on worker stacks and C libraries before
+  // the critical threshold. Keep tiny C++ objects in libc until then.
+  if (bytes >= 4096 && flex <= static_cast<uint64_t>(Policy().floorMb) * 1024ULL * 1024ULL)
     return PS4_RAM_DOMAIN_P2;
 
   /* Small allocations stay in libc while flex is healthy: the arena's
