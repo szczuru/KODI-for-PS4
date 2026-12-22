@@ -1,5 +1,7 @@
 # KODI for PS4
 
+**[Wersja polska](README.pl.md)** | [English](README.md)
+
 **Release base: `0.1.2`** (Kodi 22.0 RC2 Piers). Package versions are
 independent of the Kodi version; diagnostic iterations are tracked in
 `CHANGELOG.md`. Nothing is published until it passes console validation.
