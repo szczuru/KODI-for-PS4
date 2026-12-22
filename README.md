@@ -5,6 +5,12 @@ independent of the Kodi version; diagnostic iterations are tracked in
 `CHANGELOG.md`. Nothing is published until it passes console validation.
 See `VERSION`, `CHANGELOG.md` and `docs/STATUS.md`.
 
+This fork applies a separate PS4 development patch series to Kodi. Its
+current comparison point in the sibling PS4 project is
+`washaka81/KODI-for-PS4` commit `59ab555` (0.1.6-alpha-1). The feature and
+build differences, validation state, and pull request steps are in
+[`docs/UPSTREAM-DELTA.md`](docs/UPSTREAM-DELTA.md).
+
 A native port of Kodi to the PlayStation 4, built with the OpenOrbis
 toolchain and a small GLES2/EGL shim on top of **sceGnm + sceVideoOut**
 (no Piglet/OpenGL).
@@ -19,18 +25,18 @@ reviewable.
 This fork is rebuilding the upstream development series on GitHub Actions.
 The upstream results below have not yet been reproduced on our PS4 Slim
 (firmware 9.00). Runtime data and logs use `/data/kodi`.
-The development series lists readable `/mnt/disc`, `/mnt/usb0` and
-`/mnt/usb1` directories as removable sources. The operating system must
-already expose the disc filesystem; this does not mount or decrypt discs.
-### Optional read-only USB diagnostic
+The optical disc source uses the filesystem already exposed by the system.
+The USB (NTFS) source lists partitions which Kodi can read through the PS4
+device API. Kodi opens NTFS volumes with a pinned, read-only NTFS-3G library.
+It does not mount them into an operating-system directory. See
+[`docs/UPSTREAM-DELTA.md`](docs/UPSTREAM-DELTA.md) for known limits and
+validation details.
 
-Zip the script.ps4.usbcheck directory under tools with the directory itself
-at the top level, install it from ZIP, then run it from Program add-ons.
-It asks a Kodi background job to enumerate visible da partitions and read
-one 4096-byte block per candidate through libkernel. The fixed path list
-also checks the first four MBR and GPT partitions on buses 0 through 3.
-No raw sectors, filenames or serial numbers are logged. See /data/kodi/ntfs-check.log.
-The check does not mount NTFS, claim a USB interface or change permissions.
+To browse a USB drive, open **Videos → Files → Add videos → Browse → USB
+(NTFS)**, then choose its partition, such as `da1p1`. You can also add the
+Kodi path `ntfs://usb/` as a video source. Files are read only. The previous
+`script.ps4.usbcheck` addon is for diagnostics and is not needed to browse
+the NTFS source.
 
 ### Video decoding in the development package
 
@@ -58,6 +64,11 @@ Look for `Videodec2 first frame` to confirm output and check for a later
   decoded in software and scaled to fit 1920x1080 before texture upload.
   When late, UHD HEVC can skip disposable pictures before FPS calibration.
   Look for "videodec2: skipped non-reference pictures" on the hardware path.
+  A successful memory query is not enough to prove the firmware created the
+  decoder. The development series retries HEVC creation with a serial
+  pipeline and a smaller reference budget after `CreateDecoder` fails.
+  Check for `videodec2: retry HEVC configuration` in kodi.log. The retries
+  still need console validation on the files which previously fell back.
   Real-time 8K playback is not expected.
 - No enable file is needed. To force software create an empty
   `/data/kodi/videodec2-off`, or use `videodec2-h264-off` or

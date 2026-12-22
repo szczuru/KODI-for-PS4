@@ -20,6 +20,7 @@ Third-party components keep their own licenses. The main ones are:
 | OpenOrbis PS4 Toolchain | see the toolchain distribution |
 | `tools/liborbispkg` / LibOrbisPkg | LGPL-3.0 (see `tools/liborbispkg/LICENSE.txt`) |
 | `tools/gnm-engine/shared/src/libs` | see the headers and license files in each directory |
+| NTFS-3G read-only library | GPL-2.0; `scripts/build-ntfs-reader.sh` extracts the pinned source snapshot and stages its `COPYING` files under the PS4 dependency prefix |
 
 If a file or directory contains its own license, that license governs that
 part. Do not remove copyright or license headers when contributing.
